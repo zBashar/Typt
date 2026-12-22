@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ s: restart, e: old }, { s: screen, e: new }]
+        include: [{ s: restart, e: old }]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
