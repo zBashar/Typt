@@ -2,8 +2,8 @@
 
 <img src="docs/banner.png" alt="Typt: apps, files, icons, logos, sums and hundreds of tools, one shortcut away">
 
-**Press Shift+Space and type.** Typt opens your apps, finds your files, copies icons and logos, does sums, and opens any
-[Kashkool](https://astonishing-rugelach-2c60c1.netlify.app) tool in a window of its own. One 0.5 MB file. No installer, no account.
+**Press Shift+Space and type.** Typt opens your apps, finds your files on every drive, remembers what you copied, copies icons and logos, does sums, and opens any
+[Kashkool](https://astonishing-rugelach-2c60c1.netlify.app) tool in a window of its own. One 0.6 MB file. No installer, no account.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Updates](#updates) · [Privacy](#privacy) · [Build it](#build-it) · [More tools](#more-tools)
 
@@ -23,6 +23,13 @@ For Windows 10 and 11, 64-bit. It uses the WebView2 engine that comes with Windo
 | <img src="docs/answers.png" alt="25 cm in inches, answered in the bar"><br>**Answers as you type.** Sums, percentages, lengths, weights, temperatures and file sizes. | <img src="docs/colour.png" alt="A colour code with its swatch, RGB and HSL values"><br>**Colours too.** Type a hex code to see it, then copy it as hex or RGB. |
 | <img src="docs/arabic.png" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.png" alt="The bar in dark mode, black with green"><br>**Light with orange, or black with green.** |
 
+- **Every drive:** Typt keeps its own list of your files and folders, so nothing has to be changed in Windows. Several words work too, such as `masheed logo`
+- **Wrong keyboard?** Type with the keyboard still in Arabic, or in English, and Typt reads the same keys in the other one
+- **It learns you:** what you open most, and what you type to get it, comes first
+- **Clipboard history:** text, colours, pictures and files you copied, searchable. Enter pastes one into the window you came from
+- **Text shortcuts:** save a reply, a link or a prompt under a short word, then type the word and press Enter to paste it. `{date}` becomes today's date
+- **Client folders:** type a client's name for the folder, the latest design files and the brand's colours, read from Illustrator swatches, `.ase` files or a text file named `colours`
+- **Actions on files:** Ctrl+K on a file copies it or its path. Pictures can be resized, converted or have their background removed. The result is saved beside the original
 - **Icons and logos** are copied as SVG or PNG, saved, or dragged straight into another program
 - **Paste or drop a picture** to turn it into WebP or JPG, or make it half the size
 - **Lock, sleep, restart or shut down** by typing it. Restarting and shutting down need a second Enter
@@ -34,8 +41,9 @@ For Windows 10 and 11, 64-bit. It uses the WebView2 engine that comes with Windo
 | --- | --- |
 | Shift+Space | Open the bar, and close it again |
 | Arrow keys, Enter | Choose a result and use it |
-| Tab, Shift+Tab | Only apps, icons, logos, emoji, tools or Snipt |
+| Tab, Shift+Tab | Only apps, files, the clipboard, texts, icons, logos, emoji, tools or Snipt |
 | Enter, Shift+Enter, Ctrl+S | On an icon or logo: copy SVG, copy PNG, save |
+| Ctrl+K | Actions on a file, a copied item or a text shortcut |
 | Ctrl+, | Settings |
 | Esc | Clear the search, then close |
 
@@ -57,15 +65,23 @@ published beside it and puts it in place. It restarts by itself once the bar has
 ## Privacy
 
 The bar's own page and its tools come from the Kashkool site, so it needs the internet the first time it opens, and the site counts visits anonymously.
-Your apps and files are listed by Windows on your PC, and the search for them happens there. Choosing **Google** under Web sends what you typed to Google.
+Your apps and files are listed on your PC, and the search for them happens there. Choosing **Google** under Web sends what you typed to Google.
 Updates come from GitHub, which sees the program's version and, like any visit to a website, your IP address. Settings are a small text file in `%LOCALAPPDATA%\Typt`.
 
-What the page may ask the program to do is a short list, in `Message` in [src/main.cpp](src/main.cpp). It can only open apps and files that the program itself has listed, and
-tool windows cannot talk to the program at all.
+**Clipboard history** stays on your PC, in a file only your Windows account can open. It keeps up to 300 items for 30 days, and you can switch it off or clear it in the settings.
+Typt skips whatever password managers mark as private, and text that looks like a password, a key or a card number. That last part is a guess: a password that is a plain word can still be kept, and something harmless can be skipped.
+
+Removing a background happens on your PC too. The first time, it downloads the 84 MB model that does it.
+
+What the page may ask the program to do is a short list, in `Message` in [src/main.cpp](src/main.cpp). It can only open apps and files that the program itself has listed,
+read pictures among them, and save a new picture beside one. Tool windows cannot talk to the program at all.
 
 ## Known limits
 
-- File search uses the Windows Search index, so it finds what Windows has indexed.
+- The first list of your drives can take a few minutes; your own files come first, programs after. Until it is ready, and when **Search every drive** is off, Typt uses the Windows Search index.
+- Windows' own folders and hidden system files are not listed, nor are network drives. USB drives are read again every two hours rather than watched.
+- Pictures copied inside Photoshop, Illustrator and similar programs are not kept, because asking for them can slow those programs down.
+- Print colours are shown as an approximation on screen.
 - Shift+Space can open the bar by accident while typing capitals, and Excel uses it to select a row.
 - The exe is not code-signed, so SmartScreen may ask before the first run.
 
@@ -83,7 +99,10 @@ The second one also makes `build/tests.exe`, which runs on Windows and writes it
 
 | File | |
 | --- | --- |
-| `src/main.cpp` | The whole program: the shortcut, tray, apps, files, Snipt, windows, updates |
+| `src/main.cpp` | The program: the shortcut, tray, apps, Snipt, windows, updates |
+| `src/drives.h` | The list of every drive, and the search in it |
+| `src/clip.h` | Clipboard history and pasting |
+| `src/client.h` | Client folders and brand colours |
 | `src/version.h` | The version |
 | `src/webview2.h` | Microsoft's WebView2 interfaces, written by `gen.py` |
 | `src/tests.inc` | The tests |

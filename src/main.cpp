@@ -12,6 +12,9 @@
 #include <bcrypt.h>
 #include <dwmapi.h>
 #include <tlhelp32.h>
+#include <wincrypt.h>
+#include <winioctl.h>
+#include <math.h>
 #include <powrprof.h>
 #include <string>
 #include <vector>
@@ -32,14 +35,16 @@ static const wchar_t *const kOrigin = L"https://astonishing-rugelach-2c60c1.netl
 // Typt was called Kashkool up to 1.0.1. The first start of a newer copy moves the program file, its settings and its start-up entry to the new name (DataDir and TakeNewName).
 // Only names that nobody sees keep the old word (the window classes and the mutex), so that an old copy and a new one never run side by side.
 static const wchar_t *const kClass = L"KashkoolBar", *const kToolClass = L"KashkoolTool";
-enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD, WM_UPDATED };
-enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART, T_FRONT };
+enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD, WM_UPDATED, WM_LISTED };
+enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART, T_FRONT, T_CLIP, T_CLIPSAVE, T_PASTE };
 enum { M_OPEN = 1, M_SETTINGS, M_QUIT };
 
 static HINSTANCE inst; static HWND bar; static UINT taskbarCreated;
 static ICoreWebView2Environment *env; static ICoreWebView2Controller *ctl; static ICoreWebView2 *web;
 static bool ready, loaded, shown, suspended, updateReady; static bool darkTheme; static wstring sniptCommand; static ULONGLONG hiddenAt;
 static HICON icon;
+static HWND front;       // the window the bar opened over: where a paste goes
+static bool busy, stale; // the page is working on a picture; the client folders may have changed
 
 // ---------- small helpers ----------
 static wstring Env(const wchar_t *n) { wchar_t b[MAX_PATH * 2]; DWORD k = GetEnvironmentVariableW(n, b, ARRAYSIZE(b)); return wstring(b, k < ARRAYSIZE(b) ? k : 0); }
@@ -63,21 +68,21 @@ static void ToPage(const wstring &json) { PostMessageW(bar, WM_PAGE, 0, (LPARAM)
 static void OpenOutside(const wstring &u) { if (Starts(u, L"https://") || Starts(u, L"http://")) ShellExecuteW(nullptr, L"open", u.c_str(), nullptr, nullptr, SW_SHOWNORMAL); }
 
 // ---------- settings: a small text file ----------
-static struct { int mod = MOD_SHIFT, vk = VK_SPACE; bool autoUpdate = true, early = false; wstring snipt; } S;
+static struct { int mod = MOD_SHIFT, vk = VK_SPACE; bool autoUpdate = true, early = false, clip = true, find = true; wstring snipt; } S;
 static bool testDown; static const wchar_t *Origin() { return S.early && !testDown ? kTestOrigin : kOrigin; } // where the bar's page comes from
 static wstring IniPath() { return DataDir() + L"\\settings.ini"; }
 static void LoadSettings()
 {
     wstring f = IniPath(); wchar_t b[1024];
     S.mod = GetPrivateProfileIntW(L"bar", L"mod", S.mod, f.c_str()); S.vk = GetPrivateProfileIntW(L"bar", L"key", S.vk, f.c_str());
-    S.autoUpdate = GetPrivateProfileIntW(L"bar", L"updates", 1, f.c_str()); S.early = GetPrivateProfileIntW(L"bar", L"early", 0, f.c_str());
+    S.autoUpdate = GetPrivateProfileIntW(L"bar", L"updates", 1, f.c_str()); S.early = GetPrivateProfileIntW(L"bar", L"early", 0, f.c_str()); S.clip = GetPrivateProfileIntW(L"bar", L"clipboard", 1, f.c_str()); S.find = GetPrivateProfileIntW(L"bar", L"drives", 1, f.c_str());
     GetPrivateProfileStringW(L"bar", L"snipt", L"", b, ARRAYSIZE(b), f.c_str()); S.snipt = b;
 }
 static void SaveSettings()
 {
     wstring f = IniPath();
     WritePrivateProfileStringW(L"bar", L"mod", std::to_wstring(S.mod).c_str(), f.c_str()); WritePrivateProfileStringW(L"bar", L"key", std::to_wstring(S.vk).c_str(), f.c_str());
-    WritePrivateProfileStringW(L"bar", L"updates", S.autoUpdate ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"early", S.early ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"snipt", S.snipt.c_str(), f.c_str());
+    WritePrivateProfileStringW(L"bar", L"updates", S.autoUpdate ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"early", S.early ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"clipboard", S.clip ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"drives", S.find ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"snipt", S.snipt.c_str(), f.c_str());
 }
 static const wchar_t *const kRun = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 static bool Startup() { DWORD n = 0; return RegGetValueW(HKEY_CURRENT_USER, kRun, L"Typt", RRF_RT_REG_SZ, nullptr, nullptr, &n) == ERROR_SUCCESS; }
@@ -172,16 +177,20 @@ static string Base64(const std::vector<BYTE> &d)
     if (i < d.size()) { unsigned v = d[i] << 16 | (i + 1 < d.size() ? d[i + 1] << 8 : 0); o += t[v >> 18]; o += t[v >> 12 & 63]; o += i + 1 < d.size() ? t[v >> 6 & 63] : '='; o += '='; }
     return o;
 }
-static std::vector<BYTE> PngOf(HBITMAP h)
+static std::vector<BYTE> PngFrom(IWICImagingFactory *f, IWICBitmapSource *b)
 {
-    std::vector<BYTE> out; IWICImagingFactory *f = nullptr; if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return out;
-    IWICBitmap *b = nullptr; IStream *s = nullptr; IWICBitmapEncoder *e = nullptr; IWICBitmapFrameEncode *fr = nullptr;
-    if (SUCCEEDED(f->CreateBitmapFromHBITMAP(h, nullptr, WICBitmapUsePremultipliedAlpha, &b)) && SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &s)) && SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &e))
+    std::vector<BYTE> out; IStream *s = nullptr; IWICBitmapEncoder *e = nullptr; IWICBitmapFrameEncode *fr = nullptr;
+    if (SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &s)) && SUCCEEDED(f->CreateEncoder(GUID_ContainerFormatPng, nullptr, &e))
         && SUCCEEDED(e->Initialize(s, WICBitmapEncoderNoCache)) && SUCCEEDED(e->CreateNewFrame(&fr, nullptr)) && SUCCEEDED(fr->Initialize(nullptr)) && SUCCEEDED(fr->WriteSource(b, nullptr)) && SUCCEEDED(fr->Commit()) && SUCCEEDED(e->Commit()))
     {
         STATSTG st; s->Stat(&st, STATFLAG_NONAME); LARGE_INTEGER z = {}; s->Seek(z, STREAM_SEEK_SET, nullptr); out.resize((size_t)st.cbSize.QuadPart); ULONG got; s->Read(out.data(), (ULONG)out.size(), &got);
     }
-    if (fr) fr->Release(); if (e) e->Release(); if (s) s->Release(); if (b) b->Release(); f->Release(); return out;
+    if (fr) fr->Release(); if (e) e->Release(); if (s) s->Release(); return out;
+}
+static std::vector<BYTE> PngOf(HBITMAP h)
+{
+    std::vector<BYTE> out; IWICImagingFactory *f = nullptr; if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&f)))) return out;
+    IWICBitmap *b = nullptr; if (SUCCEEDED(f->CreateBitmapFromHBITMAP(h, nullptr, WICBitmapUsePremultipliedAlpha, &b))) { out = PngFrom(f, b); b->Release(); } f->Release(); return out;
 }
 static void SendIcon(const wstring &id, bool app)
 {
@@ -190,7 +199,9 @@ static void SendIcon(const wstring &id, bool app)
     if (!b.empty()) ToPage(L"{\"type\":\"icon\",\"id\":" + Json(id) + L",\"png\":\"" + wstring(b.begin(), b.end()) + L"\"}");
 }
 
-// ---------- files: asks the search index Windows already keeps ----------
+#include "drives.h"
+
+// ---------- files: our own list of every drive; while that is off or not made yet, the search index Windows keeps ----------
 static HRESULT Call(IDispatch *d, const wchar_t *name, WORD kind, std::vector<VARIANT> args, VARIANT *res)
 {
     DISPID id, put = DISPID_PROPERTYPUT; LPOLESTR n = (LPOLESTR)name; if (!d) return E_POINTER; HRESULT r = d->GetIDsOfNames(IID_NULL, &n, 1, LOCALE_INVARIANT, &id); if (FAILED(r)) return r;
@@ -205,8 +216,14 @@ static wstring Field(IDispatch *rs, int i)
     if (SUCCEEDED(Call(rs, L"Fields", DISPATCH_PROPERTYGET, {}, &f)) && f.vt == VT_DISPATCH && SUCCEEDED(Call(f.pdispVal, L"Item", DISPATCH_PROPERTYGET, { VInt(i) }, &item)) && item.vt == VT_DISPATCH && SUCCEEDED(Call(item.pdispVal, L"Value", DISPATCH_PROPERTYGET, {}, &val)) && val.vt == VT_BSTR && val.bstrVal) o = val.bstrVal;
     VariantClear(&val); VariantClear(&item); VariantClear(&f); return o;
 }
-static void FindFiles(const wstring &seq, wstring q)
+static void FindFiles(const wstring &seq, wstring q, size_t most = 8)
 {
+    if (findOn && listed)
+    {
+        auto r = drives.Find(q, std::min<size_t>(most, 200)); wstring js = L"{\"type\":\"files\",\"seq\":" + std::to_wstring(_wtoi(seq.c_str())) + L",\"list\":[";
+        for (size_t i = 0; i < r.size(); i++) js += (i ? L",[" : L"[") + Json(r[i].path) + L"," + Json(r[i].name) + (r[i].dir ? L",1," : L",0,") + std::to_wstring(r[i].time * 1000ull) + L"]";
+        { std::lock_guard<std::mutex> l(known); if (knownFiles.size() > 5000) knownFiles.clear(); for (auto &x : r) knownFiles.insert(x.path); } ToPage(js + L"]}"); return;
+    }
     wstring js = L"{\"type\":\"files\",\"seq\":" + std::to_wstring(_wtoi(seq.c_str())) + L",\"list\":["; bool first = true; std::set<wstring> found;
     wstring like; for (wchar_t c : q) { if (c == L'\'') like += L"''"; else if (c == L'%' || c == L'_' || c == L'[') { like += L'['; like += c; like += L']'; } else like += c; }
     CLSID c1, c2; IDispatch *con = nullptr, *rs = nullptr;
@@ -303,9 +320,11 @@ static void Tray(DWORD what, const wchar_t *msg = nullptr)
     NOTIFYICONDATAW n = { sizeof n }; n.hWnd = bar; n.uID = 1; n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; n.uCallbackMessage = WM_TRAY; n.hIcon = icon; wcscpy(n.szTip, L"Typt");
     if (msg) { n.uFlags |= NIF_INFO; wcscpy(n.szInfoTitle, L"Typt"); wcsncpy(n.szInfo, msg, ARRAYSIZE(n.szInfo) - 1); n.dwInfoFlags = NIIF_USER; } Shell_NotifyIconW(what, &n);
 }
+static size_t Clips(); static wstring ClientRoot();
 static void SendState()
 {
-    ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false") + L"}");
+    ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false")
+        + L",\"can\":1,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L",\"clients\":" + Json(ClientRoot()) + L"}");
 }
 
 // ---------- the bar's window ----------
@@ -351,8 +370,10 @@ static bool ToFront() // Windows gives the keyboard to the program that had the 
 }
 static bool inFront; // the bar has had the keyboard since it opened
 static void HideBar() { if (!shown) return; shown = veiled = inFront = false; WatchMouse(false); KillTimer(bar, T_FRONT); KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
+static void SendClients();
 static void ShowBar(const wchar_t *view = L"")
 {
+    if (HWND f = GetForegroundWindow(); f && f != bar) front = f;
     KillTimer(bar, T_SUSPEND); POINT p; GetCursorPos(&p); HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof mi }; GetMonitorInfoW(m, &mi); curDpi = Dpi(m);
     RECT r = Place(mi.rcMonitor, mi.rcWork); int H = r.bottom - r.top, room = H - Px(7); static int lastH; static UINT lastDpi;
     if (H != lastH || curDpi != lastDpi) { Rest(room); lastH = H; lastDpi = curDpi; }
@@ -362,7 +383,41 @@ static void ShowBar(const wchar_t *view = L"")
     if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str());
     shown = true; ShowWindow(bar, SW_SHOW); WatchMouse(true); inFront = ToFront(); SetTimer(bar, T_FRONT, 300, nullptr); SetFocus(bar); if (ctl) ctl->MoveFocus(0);
     ToPage(wstring(L"{\"type\":\"show\",\"view\":\"") + view + L"\",\"max\":" + std::to_wstring((int)(room * 96.0 / curDpi)) + L"}");
-    if (GetTickCount64() - appsAt > 300000 || !appsAt) { appsAt = GetTickCount64(); appWork.Add(ListApps); }
+    if (GetTickCount64() - appsAt > 300000 || !appsAt) { appsAt = GetTickCount64(); appWork.Add(ListApps); stale = true; }
+    if (stale && ready) { stale = false; fileWork.Add(SendClients); } SendState();
+}
+
+#include "clip.h"
+#include "client.h"
+static size_t Clips() { std::lock_guard<std::mutex> l(clipM); return clips.size(); }
+static wstring ClientRoot() { std::lock_guard<std::mutex> l(clientM); return clientRoot; }
+
+// ---------- what the page asks to keep, and the files opened from it: those may be opened again without searching first ----------
+static std::vector<wstring> opened; // guarded by known
+static wstring KeepPath(const wstring &n) { return DataDir() + L"\\" + n + L".json"; }
+static void SaveOpened() { wstring o; { std::lock_guard<std::mutex> l(known); for (auto &p : opened) o += p + L"\n"; } WriteAll(DataDir() + L"\\opened.txt", Utf8(o)); }
+static void Opened(const wstring &p) { { std::lock_guard<std::mutex> l(known); opened.erase(std::remove(opened.begin(), opened.end(), p), opened.end()); opened.insert(opened.begin(), p); if (opened.size() > 200) opened.resize(200); } fileWork.Add(SaveOpened); }
+static void SendKept()
+{
+    string d; if (opened.empty() && ReadAll(DataDir() + L"\\opened.txt", d, 1 << 20)) for (auto &p : Lines(Wide(d))) if (p.size() > 3 && p[1] == L':' && GetFileAttributesW(Long(p).c_str()) != INVALID_FILE_ATTRIBUTES) { std::lock_guard<std::mutex> l(known); opened.push_back(p); }
+    string a, b; ReadAll(KeepPath(L"learn"), a, 4 << 20); ReadAll(KeepPath(L"texts"), b, 4 << 20); wstring js = L"{\"type\":\"kept\",\"learn\":" + Json(Wide(a)) + L",\"texts\":" + Json(Wide(b)) + L",\"mine\":["; std::lock_guard<std::mutex> l(known); for (size_t i = 0; i < opened.size(); i++) js += (i ? L"," : L"") + Json(opened[i]); ToPage(js + L"]}");
+}
+static wstring Unescape(const wstring &s) { string o; for (size_t i = 0; i < s.size(); i++) if (s[i] == L'%' && i + 2 < s.size()) { o += (char)wcstol(s.substr(i + 1, 2).c_str(), nullptr, 16); i += 2; } else o += (char)s[i]; return Wide(o); }
+
+// ---------- pictures: the page does the drawing, this reads the original and saves the result beside it ----------
+static bool Picture(const wstring &p) { for (auto x : { L".png", L".jpg", L".jpeg", L".webp", L".bmp", L".gif", L".avif", L".svg" }) if (Ends(p, x)) return true; return false; }
+static void SendPicture(const wstring &p) { string d; bool ok = ReadAll(Long(p), d, 60u << 20) && !d.empty(); string b = ok ? Base64(std::vector<BYTE>(d.begin(), d.end())) : ""; ToPage(L"{\"type\":\"data\",\"path\":" + Json(p) + L",\"b64\":\"" + wstring(b.begin(), b.end()) + L"\"}"); }
+static void SavePicture(const wstring &p, const wstring &tail, const wstring &ext, const wstring &b64)
+{
+    wstring to; DWORD n = 0; string d; if (CryptStringToBinaryW(b64.c_str(), (DWORD)b64.size(), CRYPT_STRING_BASE64, nullptr, &n, nullptr, nullptr) && n) { d.resize(n); if (!CryptStringToBinaryW(b64.c_str(), (DWORD)b64.size(), CRYPT_STRING_BASE64, (BYTE *)&d[0], &n, nullptr, nullptr)) n = 0; }
+    wstring stem = p.substr(0, p.rfind(L'.')) + tail; HANDLE f = INVALID_HANDLE_VALUE; for (int i = 1; n && i < 1000; i++) { to = stem + (i > 1 ? L" (" + std::to_wstring(i) + L")" : L"") + L"." + ext; f = CreateFileW(Long(to).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr); if (f != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_EXISTS) break; } // never over a file that is there
+    bool ok = f != INVALID_HANDLE_VALUE; if (ok) { DWORD w = 0; ok = WriteFile(f, d.data(), n, &w, nullptr) && w == n; CloseHandle(f); if (!ok) DeleteFileW(Long(to).c_str()); }
+    if (ok) { std::lock_guard<std::mutex> l(known); knownFiles.insert(to); } ToPage(L"{\"type\":\"made\",\"path\":" + Json(p) + L",\"to\":" + (ok ? Json(to) : L"\"\"") + L",\"name\":" + (ok ? Json(PathFindFileNameW(to.c_str())) : L"\"\"") + L"}");
+}
+static void PickClients()
+{
+    IFileOpenDialog *d = nullptr; if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return; HideBar(); d->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM); d->SetTitle(L"The folder that holds your clients' folders");
+    IShellItem *it = nullptr; LPWSTR p = nullptr; if (SUCCEEDED(d->Show(nullptr)) && SUCCEEDED(d->GetResult(&it)) && SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p))) { { std::lock_guard<std::mutex> g(clientM); clientRoot = p; clientAuto = false; } SaveClients(); fileWork.Add(SendClients); } CoTaskMemFree(p); if (it) it->Release(); d->Release(); ShowBar(L"settings");
 }
 
 // ---------- web view plumbing ----------
@@ -427,14 +482,16 @@ static void Restart(bool quiet) // quiet: the new copy waits for its shortcut in
     Tray(NIM_DELETE); if ((INT_PTR)ShellExecuteW(nullptr, L"open", p.c_str(), quiet ? L"restarted hidden" : L"restarted", nullptr, SW_SHOWNORMAL) > 32) ExitProcess(0);
     Tray(NIM_ADD); // the new copy did not start: carry on as this one
 }
-static bool Idle() { return !shown && GetTickCount64() - hiddenAt > 20000 && !FindWindowExW(nullptr, nullptr, kToolClass, nullptr); } // the bar has been closed for a while, and no tool window holds someone's work
+static bool Idle() { return !shown && GetTickCount64() - hiddenAt > 20000 && !FindWindowExW(nullptr, nullptr, kToolClass, nullptr) && !busy && !clipDirty; } // the bar has been closed for a while, and no tool window holds someone's work
 
 // ---------- what the page may ask for ----------
+static std::atomic<int> fileNow{ 0 }; // the newest search: older ones still waiting are skipped
 static void Message(const wstring &msg)
 {
     auto a = Split(msg); const wstring &c = a[0]; auto arg = [&](size_t i) { return i < a.size() ? a[i] : wstring(); };
     auto knows = [&](std::set<wstring> &s, const wstring &v) { std::lock_guard<std::mutex> l(known); return s.count(v) > 0; };
-    if (c == L"ready") { ready = true; loaded = true; SendState(); if (shown) ToPage(L"{\"type\":\"show\",\"view\":\"\",\"max\":0}"); appsAt = GetTickCount64(); appWork.Add(ListApps); }
+    auto file = [&](const wstring &v) { std::lock_guard<std::mutex> l(known); return knownFiles.count(v) || knownClients.count(v) || std::find(opened.begin(), opened.end(), v) != opened.end(); };
+    if (c == L"ready") { ready = true; loaded = true; SendState(); if (shown) ToPage(L"{\"type\":\"show\",\"view\":\"\",\"max\":0}"); appsAt = GetTickCount64(); appWork.Add(ListApps); busy = stale = false; fileWork.Add(SendKept); fileWork.Add(SendClients); }
     else if (c == L"box") // top, height, width and shadow, in real pixels
     {
         int v[4]; for (int i = 0; i < 4; i++) v[i] = _wtoi(arg(i + 1).c_str()); if (v[0] < 0 || v[1] < 40 || v[1] > 8000 || v[2] < 40 || v[2] > 8000 || v[3] < 0 || v[3] > 100) return;
@@ -443,10 +500,10 @@ static void Message(const wstring &msg)
     else if (c == L"size") { int h = _wtoi(arg(1).c_str()); if (h > 40 && h < 2000) { box = { 0, Px(h), Px(640), Px(6) }; if (shown) Shape(); } } // a page from before the bar was centered
     else if (c == L"hide") HideBar();
     else if (c == L"app") { if (knows(knownApps, arg(1))) { HideBar(); AllowSetForegroundWindow(ASFW_ANY); ShellExecuteW(nullptr, L"open", (L"shell:AppsFolder\\" + arg(1)).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
-    else if (c == L"icon") { wstring id = arg(1); bool ap = knows(knownApps, id); if (ap || knows(knownFiles, id)) appWork.Add([id, ap] { SendIcon(id, ap); }); }
-    else if (c == L"files") { wstring s = arg(1), q = arg(2); fileWork.Add([s, q] { FindFiles(s, q); }, true); }
-    else if (c == L"file") { if (knows(knownFiles, arg(1))) { HideBar(); ShellExecuteW(nullptr, nullptr, arg(1).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
-    else if (c == L"reveal") { if (knows(knownFiles, arg(1))) { HideBar(); if (LPITEMIDLIST i = ILCreateFromPathW(arg(1).c_str())) { SHOpenFolderAndSelectItems(i, 0, nullptr, 0); ILFree(i); } } }
+    else if (c == L"icon") { wstring id = arg(1); bool ap = knows(knownApps, id); if (ap || file(id)) appWork.Add([id, ap] { SendIcon(id, ap); }); }
+    else if (c == L"files") { wstring s = arg(1), q = arg(2); int k = _wtoi(arg(3).c_str()); fileNow = _wtoi(s.c_str()); fileWork.Add([s, q, k] { if (fileNow == _wtoi(s.c_str())) FindFiles(s, q, k > 0 ? k : 8); }); }
+    else if (c == L"file") { if (file(arg(1))) { Opened(arg(1)); HideBar(); AllowSetForegroundWindow(ASFW_ANY); ShellExecuteW(nullptr, nullptr, arg(1).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
+    else if (c == L"reveal") { if (file(arg(1))) { HideBar(); if (LPITEMIDLIST i = ILCreateFromPathW(arg(1).c_str())) { SHOpenFolderAndSelectItems(i, 0, nullptr, 0); ILFree(i); } } }
     else if (c == L"snipt") { for (auto x : { L"area", L"screen", L"video", L"page", L"text", L"colour", L"again", L"recent", L"folder" }) if (arg(1) == x) { if (FindSnipt().empty()) { SendState(); ToPage(L"{\"type\":\"nosnipt\"}"); return; } HideBar(); sniptCommand = x; SetTimer(bar, T_SNIPT, 90, nullptr); } } // a moment for the bar to leave the screen
     else if (c == L"open") { HideBar(); OpenTool(arg(1), arg(2)); }
     else if (c == L"web") { HideBar(); OpenOutside(arg(1)); }
@@ -458,7 +515,25 @@ static void Message(const wstring &msg)
     else if (c == L"auto") { S.autoUpdate = arg(1) == L"1"; SaveSettings(); SendState(); }
     else if (c == L"early") { S.early = arg(1) == L"1"; testDown = false; SaveSettings(); if (web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str()); if (S.early && !updateReady) netWork.Add(CheckUpdate, true); }
     else if (c == L"check") netWork.Add(CheckUpdate, true);
-    else if (c == L"restart") Restart(false);
+    else if (c == L"restart") { SaveClips(); Restart(false); }
+    else if (c == L"keep") { wstring n = arg(1), v = arg(2); if ((n == L"learn" || n == L"texts") && v.size() < (2u << 20)) clipWork.Add([n, v] { WriteAll(KeepPath(n), Utf8(v)); }); }
+    else if (c == L"forget") { { std::lock_guard<std::mutex> l(known); opened.clear(); } fileWork.Add(SaveOpened); }
+    else if (c == L"find") { S.find = arg(1) == L"1"; SaveSettings(); FindSwitch(S.find); SendState(); }
+    else if (c == L"clip") { S.clip = arg(1) == L"1"; SaveSettings(); SendState(); }
+    else if (c == L"clips") SendClips(arg(1), arg(2), std::min(300, std::max(1, _wtoi(arg(3).c_str()))));
+    else if (c == L"clipuse") { bool ok = UseClip(_wcstoui64(arg(1).c_str(), nullptr, 10)); if (arg(2) == L"1" && shown) { if (ok) PasteSoon(); else HideBar(); } }
+    else if (c == L"cliptext") { Clip k; if (ClipById(_wcstoui64(arg(1).c_str(), nullptr, 10), k)) ToPage(L"{\"type\":\"cliptext\",\"text\":" + Json(k.text) + L"}"); }
+    else if (c == L"clipdel") { if (UINT64 k = _wcstoui64(arg(1).c_str(), nullptr, 10)) ForgetClip(k); }
+    else if (c == L"clipclear") ForgetClip(0);
+    else if (c == L"thumb") { UINT64 k = _wcstoui64(arg(1).c_str(), nullptr, 10); clipWork.Add([k] { Clip o; string d; if (!ClipById(k, o) || o.kind != L'i' || !ReadAll(PicturePath(k), d)) return; string b = SmallPng(Locked(d, false), 144, 100); if (!b.empty()) ToPage(L"{\"type\":\"thumb\",\"id\":" + std::to_wstring(k) + L",\"png\":\"" + wstring(b.begin(), b.end()) + L"\"}"); }); }
+    else if (c == L"paste") { if (shown && PutClip({ { CF_UNICODETEXT, TextBlock(Unescape(arg(1))) } })) PasteSoon(); }
+    else if (c == L"copyfile") { if (file(arg(1))) PutFiles({ arg(1) }); }
+    else if (c == L"client") { wstring p = arg(1); fileWork.Add([p] { SendClient(p); }); }
+    else if (c == L"client1") { wstring p = arg(1); if (file(p) && IsFolder(p)) { { std::lock_guard<std::mutex> l(clientM); clientOwn.erase(std::remove(clientOwn.begin(), clientOwn.end(), p), clientOwn.end()); if (arg(2) == L"1") clientOwn.push_back(p); } SaveClients(); fileWork.Add(SendClients); } }
+    else if (c == L"pickclients") PickClients();
+    else if (c == L"busy") busy = arg(1) == L"1";
+    else if (c == L"data") { wstring p = arg(1); if (file(p) && Picture(p)) clipWork.Add([p] { SendPicture(p); }); }
+    else if (c == L"make") { wstring p = arg(1), t = arg(2), e = arg(3), d = arg(4); bool ok = file(p) && Picture(p) && t.size() < 12 && (e == L"png" || e == L"jpg" || e == L"webp"); for (wchar_t x : t) ok &= x == L'-' || (x < 128 && iswalnum(x)); if (ok) clipWork.Add([p, t, e, d] { SavePicture(p, t, e, d); }); }
     else if (c == L"quit") DestroyWindow(bar);
     else if (c == L"sys")
     {
@@ -505,6 +580,9 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m)
     {
     case WM_HOTKEY: if (shown && GetForegroundWindow() == h) HideBar(); else ShowBar(); return 0;
+    case WM_CLIPBOARDUPDATE: ClipSeen(); return 0;
+    case WM_LISTED: if (w) stale = true; if (shown) { SendState(); if (stale && l) { stale = false; fileWork.Add(SendClients); } } return 0;
+    case WM_ENDSESSION: if (w) SaveClips(); return 0;
     case WM_UPDATED: SetTimer(h, T_RESTART, 5000, nullptr); return 0;
     case WM_INPUT: if (shown && Pressed(l) && Outside()) HideBar(); break; // the default handler has to clean up after it
     case WM_OPEN: ShowBar(w ? L"settings" : L""); return 0;
@@ -514,12 +592,16 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_ERASEBKGND: { RECT r; GetClientRect(h, &r); HBRUSH b = CreateSolidBrush(darkTheme ? RGB(20, 20, 20) : RGB(230, 230, 225)); FillRect((HDC)w, &r, glass ? (HBRUSH)GetStockObject(BLACK_BRUSH) : b); DeleteObject(b); return 1; }
     case WM_TIMER:
         KillTimer(h, w);
-        if (w == T_SUSPEND && !shown && ctl)
+        if (w == T_SUSPEND && busy) SetTimer(h, T_SUSPEND, 20000, nullptr);
+        else if (w == T_SUSPEND && !shown && ctl)
         {
             ctl->SetIsVisible(FALSE);
             if (GetTickCount64() - hiddenAt < 60000) SetTimer(h, T_SUSPEND, 60000, nullptr); // still fresh: it may be needed again in a moment
             else { ICoreWebView2_3 *w3 = nullptr; if (web && SUCCEEDED(web->QueryInterface(__uuidof(ICoreWebView2_3), (void **)&w3))) { auto f = [](HRESULT, BOOL) {}; w3->TrySuspend(new ArgsHB<ICoreWebView2TrySuspendCompletedHandler, decltype(f)>(f)); w3->Release(); suspended = true; } }
         }
+        else if (w == T_CLIP) ClipSeen();
+        else if (w == T_CLIPSAVE) clipWork.Add(SaveClips, false);
+        else if (w == T_PASTE) PasteNow();
         else if (w == T_SNIPT) RunSnipt(sniptCommand);
         else if (w == T_RESTART) { if (Idle()) Restart(true); SetTimer(h, T_RESTART, 15000, nullptr); }
         else if (w == T_FRONT && shown) // another program came to the front without a click, or never let go of it
@@ -539,7 +621,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
             POINT p; GetCursorPos(&p); SetForegroundWindow(h); int c = TrackPopupMenu(k, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, nullptr); DestroyMenu(k); if (c == M_OPEN) ShowBar(); else if (c == M_SETTINGS) ShowBar(L"settings"); else if (c == M_QUIT) DestroyWindow(h);
         }
         return 0;
-    case WM_DESTROY: Tray(NIM_DELETE); if (ctl) ctl->Close(); PostQuitMessage(0); return 0;
+    case WM_DESTROY: SaveClips(); Tray(NIM_DELETE); if (ctl) ctl->Close(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -566,7 +648,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int)
     WNDCLASSEXW c = { sizeof c }; c.hInstance = hi; c.lpfnWndProc = BarProc; c.lpszClassName = kClass; c.hIcon = icon; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); RegisterClassExW(&c);
     c.lpfnWndProc = ToolProc; c.lpszClassName = kToolClass; c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassExW(&c);
     bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClass, L"Typt", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, nullptr, nullptr, hi, nullptr); if (!bar) return 1;
-    appWork.Start(); fileWork.Start(); netWork.Start(); Tray(NIM_ADD);
+    appWork.Start(); fileWork.Start(); netWork.Start(); clipWork.Start(); LoadClips(); LoadClients(); FindSwitch(S.find); AddClipboardFormatListener(bar); Tray(NIM_ADD);
     if (!Hot(true)) Tray(NIM_MODIFY, L"Another program is using this shortcut. Close it, or pick another one in Settings.");
     StartEngine(); SetTimer(bar, T_UPDATE, 60000, nullptr); if (first != L"hidden" && second != L"hidden") ShowBar();
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
