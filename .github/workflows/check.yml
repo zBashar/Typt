@@ -5,13 +5,24 @@ on:
 permissions:
   contents: read
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - run: ./build.sh && mkdir new old && cp build/Typt.exe new && sed -i 's/1\.0\.3/1.0.2/g' src/version.h && ./build.sh && cp build/Typt.exe old
+      - uses: actions/upload-artifact@v7
+        with: { name: typt, path: "*/Typt.exe" }
   look:
+    needs: build
     runs-on: windows-latest
     strategy:
       fail-fast: false
       matrix:
-        from: [latest/download, download/test]
+        include: [{ s: restart, e: old }, { s: screen, e: new }]
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: typt, path: exe }
       - shell: pwsh
-        run: ./check.ps1 "https://github.com/zBashar/Typt/releases/${{ matrix.from }}/Typt.exe"
+        run: cp exe/${{ matrix.e }}/Typt.exe . ; ./${{ matrix.s }}.ps1
