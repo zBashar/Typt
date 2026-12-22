@@ -17,13 +17,19 @@ static wstring Fold(const wstring &s) // the same letters the page treats as the
     if (!o.empty()) CharLowerBuffW(&o[0], (DWORD)o.size()); return o;
 }
 static bool Ends(const wstring &s, const wchar_t *e) { size_t n = wcslen(e); return s.size() >= n && !_wcsicmp(s.c_str() + s.size() - n, e); }
-static bool SkipName(const wstring &n, bool top) // system and program leftovers nobody looks for by name
+static bool Unlisted(const wstring &n) // never in the list: the bin, Windows' second copies of its own files, and what cannot be opened
 {
     if (n.empty() || n[0] == L'$' || Starts(n, L"~$")) return true;
-    for (auto x : { L"AppData", L"node_modules", L".git", L"__pycache__", L"desktop.ini", L"Thumbs.db", L"System Volume Information" }) if (!_wcsicmp(n.c_str(), x)) return true;
-    if (top) for (auto x : { L"Windows", L"Windows.old", L"ProgramData", L"Recovery", L"PerfLogs", L"MSOCache", L"Config.Msi", L"pagefile.sys", L"hiberfil.sys", L"swapfile.sys" }) if (!_wcsicmp(n.c_str(), x)) return true;
-    return Ends(n, L".lnk") || Ends(n, L".tmp");
+    for (auto x : { L"System Volume Information", L"WinSxS", L"desktop.ini", L"Thumbs.db", L"pagefile.sys", L"hiberfil.sys", L"swapfile.sys" }) if (!_wcsicmp(n.c_str(), x)) return true; return false;
 }
+// listed, but shown only when the whole system is searched: folders of Windows and of programs that nobody looks into every day
+static const char *const kDeep[] = { "appdata", "node_modules", ".git", "__pycache__" }, *const kDeepTop[] = { "windows", "windows.old", "programdata", "recovery", "perflogs", "msocache", "config.msi" };
+static bool Deep(const char *n, size_t len, bool top)
+{
+    if (len < 4 || len > 12) return false; auto is = [&](const char *x) { return (n[0] | 32) == (x[0] | 32) && strlen(x) == len && !_strnicmp(n, x, len); };
+    for (auto x : kDeep) if (is(x)) return true; if (top) for (auto x : kDeepTop) if (is(x)) return true; return false;
+}
+static bool SkipName(const wstring &n, bool top) { string u = Utf8(n); return Unlisted(n) || Deep(u.data(), u.size(), top) || Ends(n, L".lnk") || Ends(n, L".tmp"); }
 static bool SkipFound(DWORD attr, DWORD tag) { return (attr & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) == (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM) || ((attr & FILE_ATTRIBUTE_REPARSE_POINT) && (tag == IO_REPARSE_TAG_SYMLINK || tag == IO_REPARSE_TAG_MOUNT_POINT)); } // links would list the same files twice, or for ever
 static bool SkipPath(const wstring &p) { size_t a = 3; bool top = true; while (a < p.size()) { size_t b = p.find(L'\\', a); if (b == wstring::npos) b = p.size(); if (SkipName(p.substr(a, b - a), top)) return true; top = false; a = b + 1; } return false; }
 static wstring Long(const wstring &p) { return L"\\\\?\\" + p; }
@@ -34,6 +40,7 @@ struct DriveList
     std::set<UINT32> gone; std::map<wstring, Extra> extra; // what changed since the list was made
     wstring where;
 
+    UINT32 NameEnd() const { return ((const ListHead *)view)->names; }
     string Name(UINT32 i) const { return names + n[i].name; }
     wstring Path(UINT32 i) const { wstring p = Wide(Name(i)); while ((i = n[i].parent)) p = Wide(Name(i)) + L"\\" + p; return p; }
     void Close() { if (view) UnmapViewOfFile(view); if (map) CloseHandle(map); if (file != INVALID_HANDLE_VALUE) CloseHandle(file); view = nullptr; n = nullptr; names = nullptr; map = nullptr; file = INVALID_HANDLE_VALUE; count = 0; gone.clear(); extra.clear(); }
@@ -47,7 +54,7 @@ struct DriveList
         if (!ok) Close(); return ok;
     }
     // reads the drives from the top down into a new file; returns how many it listed
-    static UINT32 Scan(const std::vector<wstring> &roots, const wstring &to, const std::atomic<bool> &on, bool quick = false) // quick: without the programs, which are most of the files and the least looked for
+    static UINT32 Scan(const std::vector<wstring> &roots, const wstring &to, const std::atomic<bool> &on, bool quick = false) // quick: only people's own files, without Windows and the programs
     {
         seen = 0; ULONGLONG told = 0; std::vector<Node> v(1, Node{ 0, 0, 0, kEmpty }); string s(1, 0); auto add = [&](const wstring &name, UINT32 parent, UINT32 time, bool dir) { v.push_back({ (UINT32)s.size(), parent, time, dir ? kEmpty : 0 }); s += Utf8(name); s += '\0'; };
         for (auto &r : roots) { if (v[0].first == kEmpty) v[0].first = 1; add(r, 0, 0, true); }
@@ -60,7 +67,7 @@ struct DriveList
                 for (size_t k; on && (k = next++) < jobs.size();)
                 {
                     Job &j = jobs[k]; WIN32_FIND_DATAW d; HANDLE h = FindFirstFileExW((Long(j.path) + L"\\*").c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH); if (h == INVALID_HANDLE_VALUE) continue;
-                    do if (wcscmp(d.cFileName, L".") && wcscmp(d.cFileName, L"..") && !SkipName(d.cFileName, j.top) && !(quick && j.top && StrStrIW(d.cFileName, L"Program Files") == d.cFileName) && !SkipFound(d.dwFileAttributes, d.dwReserved0)) j.in.push_back({ d.cFileName, Seconds(d.ftLastWriteTime), (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 }); while (FindNextFileW(h, &d)); FindClose(h);
+                    do if (wcscmp(d.cFileName, L".") && wcscmp(d.cFileName, L"..") && !(quick ? SkipName(d.cFileName, j.top) || (j.top && StrStrIW(d.cFileName, L"Program Files") == d.cFileName) : Unlisted(d.cFileName)) && !SkipFound(d.dwFileAttributes, d.dwReserved0)) j.in.push_back({ d.cFileName, Seconds(d.ftLastWriteTime), (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 }); while (FindNextFileW(h, &d)); FindClose(h);
                 }
             };
             if (jobs.size() < 8) { bool q = quiet; quiet = false; work(); quiet = q; } else { std::vector<std::thread> t; for (int k = 0; k < (quiet ? 2 : 12); k++) t.emplace_back(work); for (auto &x : t) x.join(); } if (!on) return 0;
@@ -96,35 +103,48 @@ struct DriveList
         for (size_t k = 0; k < plain.size(); k++) { const string &q = plain[k]; if (q.size() > len) continue; BYTE c = (BYTE)q[0]; for (size_t i = 0, e = len - q.size(); i <= e; i++) if (low[(BYTE)s[i]] == c) { size_t j = 1; while (j < q.size() && low[(BYTE)s[i + j]] == (BYTE)q[j]) j++; if (j == q.size()) { m |= 1 << k; break; } } }
         return m;
     }
-    static int Rank(const wstring &name, const wstring &q, bool dir, bool all, const wstring &path) // lower is better
+    static bool Kind(const wstring &name, std::initializer_list<const wchar_t *> list) { size_t d = name.rfind(L'.'); if (d == wstring::npos) return false; for (auto x : list) if (!_wcsicmp(name.c_str() + d + 1, x)) return true; return false; }
+    static wstring Plain(wstring s) { for (auto &c : s) if (c == L'-' || c == L'_') c = L' '; return s; } // my_logo-final and "my logo final" are the same
+    static int WordAt(const wstring &f, const wstring &w) { int r = 2; for (size_t at = f.find(w); at != wstring::npos; at = f.find(w, at + 1)) { if (!at) return 0; if (!iswalnum(f[at - 1])) r = 1; } return r; } // 0 at the start, 1 at the start of a word, 2 inside one
+    // lower is better: how well the name fits, then what kind of file it is and how lately it changed
+    static int Rank(const wstring &name, const wstring &q, const std::vector<wstring> &words, bool dir, bool all, const wstring &path, UINT32 time, UINT32 now, bool whole, bool deep)
     {
-        wstring f = Fold(name); int r; size_t at = f.find(q);
-        if (at == wstring::npos) r = all ? 30 : 40; else if (!at) { size_t dot = dir ? wstring::npos : f.rfind(L'.'); r = f.size() == q.size() || dot == q.size() ? 0 : 10; } else r = 30;
-        while (r == 30 && at != wstring::npos) { if (!iswalnum(f[at - 1])) r = 20; else at = f.find(q, at + 1); }
-        if (dir) r -= 3; if (StrStrIW(path.c_str(), L"\\Program Files") || path.find(L"\\.") != wstring::npos) r += 15; return r;
+        wstring f = Plain(Fold(name)); int r = 40;
+        if (f.find(q) != wstring::npos) { int w = WordAt(f, q); size_t dot = dir ? wstring::npos : f.rfind(L'.'); r = !w ? (f.size() == q.size() || dot == q.size() ? 0 : 10) : w == 1 ? 20 : 32; }
+        else if (all) { r = 23; for (auto &w : words) if (WordAt(f, Plain(w)) == 2) r = 32; }
+        if (dir) r -= 3; else if (Kind(name, { L"ai", L"psd", L"psb", L"indd", L"pdf", L"eps", L"svg", L"fig", L"png", L"jpg", L"jpeg", L"webp", L"tif", L"tiff", L"mp4", L"mov", L"prproj", L"aep", L"docx", L"doc", L"xlsx", L"pptx", L"ttf", L"otf", L"zip" })) r -= 2;
+        else if (Kind(name, { L"dll", L"log", L"json", L"js", L"ts", L"map", L"xml", L"ini", L"dat", L"bin", L"cache", L"sys", L"mui", L"manifest", L"cat", L"pdb", L"h", L"hpp", L"cpp", L"cs", L"py", L"pyc", L"pyi", L"lib", L"obj", L"etl", L"db", L"yml", L"yaml", L"md" })) r += 9;
+        if (time && now > time) r -= now - time < 7 * 86400 ? 3 : now - time < 60 * 86400 ? 1 : 0;
+        if (deep) r += 12; else if (StrStrIW(path.c_str(), L"\\Program Files") || path.find(L"\\.") != wstring::npos) r += whole ? 6 : 15; return r;
     }
-    std::vector<Found> Find(const wstring &query, size_t most)
+    std::vector<Found> Find(const wstring &query, size_t most, bool whole = false, size_t *total = nullptr) // whole: also what Deep names, shortcuts and leftovers
     {
         wstring q = Fold(query); std::vector<wstring> wide; std::vector<string> plain; size_t a = 0; while (a < q.size()) { size_t b = q.find(L' ', a); if (b == wstring::npos) b = q.size(); if (b > a && wide.size() < 6) wide.push_back(q.substr(a, b - a)); a = b + 1; }
-        std::vector<Found> out; if (wide.empty()) return out; bool ascii = true; for (auto &w : wide) { plain.push_back(Utf8(w)); for (wchar_t c : w) ascii &= c < 128; }
-        while (!q.empty() && q.back() == L' ') q.pop_back(); BYTE all = (BYTE)((1 << wide.size()) - 1); struct Hit { int rank; UINT32 time, i; const Extra *e; }; std::vector<Hit> hits;
-        std::lock_guard<std::mutex> l(m); std::vector<BYTE> under(count); auto nx = gone.begin();
+        for (size_t i = 0; i < wide.size() && wide.size() < 6; i++) { size_t c = wide[i].find_first_of(L"-_", 1); if (c != wstring::npos && c + 1 < wide[i].size()) { wide.push_back(wide[i].substr(c + 1)); wide[i].resize(c); } }
+        std::vector<Found> out; if (total) *total = 0; if (wide.empty()) return out; bool ascii = true; for (auto &w : wide) { plain.push_back(Utf8(w)); for (wchar_t c : w) ascii &= c < 128; }
+        q = Plain(q); while (!q.empty() && q.back() == L' ') q.pop_back(); while (!q.empty() && q[0] == L' ') q.erase(0, 1); BYTE all = (BYTE)((1 << wide.size()) - 1); struct Hit { int rank; UINT32 time, i; const Extra *e; bool deep; }; std::vector<Hit> hits;
+        FILETIME ft; GetSystemTimeAsFileTime(&ft); UINT32 now = Seconds(ft); std::lock_guard<std::mutex> l(m); std::vector<BYTE> under(count); auto nx = gone.begin(); // 128: gone, 64: deep
         for (UINT32 i = 1; i < count; i++)
         {
-            BYTE up = under[n[i].parent]; if (nx != gone.end() && *nx == i) { up |= 128; ++nx; } if (up & 128) { under[i] = 128; continue; }
-            const char *s = names + n[i].name; size_t len = i + 1 < count ? n[i + 1].name - n[i].name - 1 : strlen(s); BYTE has = Has(s, len, plain, wide, ascii); if (n[i].first) under[i] = up | has;
-            if (has && (up | has) == all && n[i].parent) hits.push_back({ has == all ? 0 : 1, n[i].time, i, nullptr });
+            UINT32 up0 = n[i].parent; BYTE up = under[up0]; if (nx != gone.end() && *nx == i) { up |= 128; ++nx; } if ((up & 128) || (!whole && (up & 64))) { under[i] = up & 192; continue; }
+            const char *s = names + n[i].name; size_t len = (i + 1 < count ? n[i + 1].name : NameEnd()) - n[i].name - 1; bool dir = n[i].first != 0;
+            if (dir && !(up & 64) && up0 && Deep(s, len, !n[up0].parent)) { up |= 64; if (!whole) { under[i] = 64; continue; } }
+            BYTE has = Has(s, len, plain, wide, ascii); if (dir) under[i] = up | has; if (!has || ((up | has) & 63) != all || !up0) continue;
+            bool left = !dir && len > 4 && (!_strnicmp(s + len - 4, ".lnk", 4) || !_strnicmp(s + len - 4, ".tmp", 4)); if (left && !whole) continue;
+            hits.push_back({ has == all ? 0 : 1, n[i].time, i, nullptr, left || (up & 64) });
         }
         for (auto &x : extra)
         {
             const wstring &p = x.second.path; size_t c = p.rfind(L'\\'); string nm = Utf8(p.substr(c + 1)), dir = Utf8(p.substr(0, c)); BYTE has = Has(nm.data(), nm.size(), plain, wide, ascii);
-            if (has && (has | Has(dir.data(), dir.size(), plain, wide, ascii)) == all) hits.push_back({ has == all ? 0 : 1, x.second.time, 0, &x.second });
+            if (has && (has | Has(dir.data(), dir.size(), plain, wide, ascii)) == all) hits.push_back({ has == all ? 0 : 1, x.second.time, 0, &x.second, false });
         }
         // a very common word: rank only the newest ones
-        auto newer = [](const Hit &x, const Hit &y) { return x.rank != y.rank ? x.rank < y.rank : x.time > y.time; }; if (hits.size() > 20000) { std::nth_element(hits.begin(), hits.begin() + 20000, hits.end(), newer); hits.resize(20000); }
-        for (auto &h : hits) { wstring p = h.e ? h.e->path : Path(h.i); h.rank = Rank(p.substr(p.rfind(L'\\') + 1), q, h.e ? h.e->dir : n[h.i].first != 0, !h.rank, p); }
+        if (total) *total = hits.size(); auto newer = [](const Hit &x, const Hit &y) { return x.rank != y.rank ? x.rank < y.rank : x.time > y.time; };
+        auto pick = [](const Hit &x, const Hit &y) { return x.deep != y.deep ? y.deep : x.rank != y.rank ? x.rank < y.rank : x.time > y.time; }; if (hits.size() > 20000) { std::nth_element(hits.begin(), hits.begin() + 20000, hits.end(), pick); hits.resize(20000); }
+        for (auto &h : hits) { wstring p = h.e ? h.e->path : Path(h.i); h.rank = Rank(p.substr(p.rfind(L'\\') + 1), q, wide, h.e ? h.e->dir : n[h.i].first != 0, !h.rank, p, h.time, now, whole, h.deep); }
         size_t k = std::min(most, hits.size()); std::partial_sort(hits.begin(), hits.begin() + k, hits.end(), newer);
         for (size_t i = 0; i < k; i++) { auto &h = hits[i]; wstring p = h.e ? h.e->path : Path(h.i); out.push_back({ p, p.substr(p.rfind(L'\\') + 1), h.e ? h.e->dir : n[h.i].first != 0, h.time }); }
+        if (whole) out.erase(std::remove_if(out.begin(), out.end(), [](const Found &f) { return GetFileAttributesW(Long(f.path).c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() != ERROR_ACCESS_DENIED; }), out.end()); // changes in there are not followed, only listed once a day
         return out;
     }
     template <class F> void Under(const wstring &folder, F f) // every file below a folder

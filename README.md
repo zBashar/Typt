@@ -24,6 +24,7 @@ For Windows 10 and 11, 64-bit. It uses the WebView2 engine that comes with Windo
 | <img src="docs/arabic.png" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.png" alt="The bar in dark mode, black with green"><br>**Light with orange, or black with green.** |
 
 - **Every drive:** Typt keeps its own list of your files and folders, so nothing has to be changed in Windows. Several words work too, such as `masheed logo`
+- **The whole system:** type `'` first, such as `'hosts`, to search every file, folder and app, also inside Windows, programs and their settings. On an Arabic keyboard the same key types ط: press it twice.
 - **Wrong keyboard?** Type with the keyboard still in Arabic, or in English, and Typt reads the same keys in the other one
 - **It learns you:** what you open most, and what you type to get it, comes first
 - **Clipboard history:** text, colours, pictures and files you copied, searchable. Enter pastes one into the window you came from
@@ -79,7 +80,7 @@ read pictures among them, and save a new picture beside one. Tool windows cannot
 ## Known limits
 
 - The first list of your drives can take a few minutes; your own files come first, programs after. Until it is ready, and when **Search every drive** is off, Typt uses the Windows Search index.
-- Windows' own folders and hidden system files are not listed, nor are network drives. USB drives are read again every two hours rather than watched.
+- Windows' own folders show up only when the whole system is searched, and that part of the list is refreshed once a day. Hidden system files, the recycle bin and Windows' spare copies (WinSxS) are not listed, nor are network drives. USB drives are read again every two hours rather than watched.
 - Pictures copied inside Photoshop, Illustrator and similar programs are not kept, because asking for them can slow those programs down.
 - Print colours are shown as an approximation on screen.
 - Shift+Space can open the bar by accident while typing capitals, and Excel uses it to select a row.

@@ -216,11 +216,11 @@ static wstring Field(IDispatch *rs, int i)
     if (SUCCEEDED(Call(rs, L"Fields", DISPATCH_PROPERTYGET, {}, &f)) && f.vt == VT_DISPATCH && SUCCEEDED(Call(f.pdispVal, L"Item", DISPATCH_PROPERTYGET, { VInt(i) }, &item)) && item.vt == VT_DISPATCH && SUCCEEDED(Call(item.pdispVal, L"Value", DISPATCH_PROPERTYGET, {}, &val)) && val.vt == VT_BSTR && val.bstrVal) o = val.bstrVal;
     VariantClear(&val); VariantClear(&item); VariantClear(&f); return o;
 }
-static void FindFiles(const wstring &seq, wstring q, size_t most = 8)
+static void FindFiles(const wstring &seq, wstring q, size_t most = 8, bool whole = false)
 {
     if (findOn && listed)
     {
-        auto r = drives.Find(q, std::min<size_t>(most, 200)); wstring js = L"{\"type\":\"files\",\"seq\":" + std::to_wstring(_wtoi(seq.c_str())) + L",\"list\":[";
+        size_t total; auto r = drives.Find(q, std::min<size_t>(most, 1000), whole, &total); wstring js = L"{\"type\":\"files\",\"seq\":" + std::to_wstring(_wtoi(seq.c_str())) + L",\"total\":" + std::to_wstring(total) + L",\"list\":[";
         for (size_t i = 0; i < r.size(); i++) js += (i ? L",[" : L"[") + Json(r[i].path) + L"," + Json(r[i].name) + (r[i].dir ? L",1," : L",0,") + std::to_wstring(r[i].time * 1000ull) + L"]";
         { std::lock_guard<std::mutex> l(known); if (knownFiles.size() > 5000) knownFiles.clear(); for (auto &x : r) knownFiles.insert(x.path); } ToPage(js + L"]}"); return;
     }
@@ -324,7 +324,7 @@ static size_t Clips(); static wstring ClientRoot();
 static void SendState()
 {
     ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false")
-        + L",\"can\":1,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L",\"clients\":" + Json(ClientRoot()) + L"}");
+        + L",\"can\":2,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L",\"clients\":" + Json(ClientRoot()) + L"}");
 }
 
 // ---------- the bar's window ----------
@@ -501,7 +501,7 @@ static void Message(const wstring &msg)
     else if (c == L"hide") HideBar();
     else if (c == L"app") { if (knows(knownApps, arg(1))) { HideBar(); AllowSetForegroundWindow(ASFW_ANY); ShellExecuteW(nullptr, L"open", (L"shell:AppsFolder\\" + arg(1)).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
     else if (c == L"icon") { wstring id = arg(1); bool ap = knows(knownApps, id); if (ap || file(id)) appWork.Add([id, ap] { SendIcon(id, ap); }); }
-    else if (c == L"files") { wstring s = arg(1), q = arg(2); int k = _wtoi(arg(3).c_str()); fileNow = _wtoi(s.c_str()); fileWork.Add([s, q, k] { if (fileNow == _wtoi(s.c_str())) FindFiles(s, q, k > 0 ? k : 8); }); }
+    else if (c == L"files") { wstring s = arg(1), q = arg(2); int k = _wtoi(arg(3).c_str()); bool whole = arg(4) == L"1"; fileNow = _wtoi(s.c_str()); fileWork.Add([s, q, k, whole] { if (fileNow == _wtoi(s.c_str())) FindFiles(s, q, k > 0 ? k : 8, whole); }); }
     else if (c == L"file") { if (file(arg(1))) { Opened(arg(1)); HideBar(); AllowSetForegroundWindow(ASFW_ANY); ShellExecuteW(nullptr, nullptr, arg(1).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
     else if (c == L"reveal") { if (file(arg(1))) { HideBar(); if (LPITEMIDLIST i = ILCreateFromPathW(arg(1).c_str())) { SHOpenFolderAndSelectItems(i, 0, nullptr, 0); ILFree(i); } } }
     else if (c == L"snipt") { for (auto x : { L"area", L"screen", L"video", L"page", L"text", L"colour", L"again", L"recent", L"folder" }) if (arg(1) == x) { if (FindSnipt().empty()) { SendState(); ToPage(L"{\"type\":\"nosnipt\"}"); return; } HideBar(); sniptCommand = x; SetTimer(bar, T_SNIPT, 90, nullptr); } } // a moment for the bar to leave the screen
