@@ -10,7 +10,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
-      - run: ./build.sh && mkdir new old && cp build/Typt.exe new && sed -i 's/1\.0\.3/1.0.2/g' src/version.h && ./build.sh && cp build/Typt.exe old
+      - run: |
+          ./build.sh && mkdir new old && cp build/Typt.exe new
+          curl -sSLo old/Typt.exe https://github.com/zBashar/Typt/releases/download/test/Typt.exe
       - uses: actions/upload-artifact@v7
         with: { name: typt, path: "*/Typt.exe" }
   look:
@@ -19,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ s: restart, e: old }]
+        include: [{ s: click, e: old }, { s: click, e: new }]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7

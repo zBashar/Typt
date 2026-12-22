@@ -32,7 +32,7 @@ static const wchar_t *const kOrigin = L"https://astonishing-rugelach-2c60c1.netl
 // Typt was called Kashkool up to 1.0.1. Its settings folder, start-up entry and window names keep that word, so older copies update without losing anything.
 static const wchar_t *const kClass = L"KashkoolBar", *const kToolClass = L"KashkoolTool";
 enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD, WM_UPDATED };
-enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART };
+enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART, T_FRONT };
 enum { M_OPEN = 1, M_SETTINGS, M_QUIT };
 
 static HINSTANCE inst; static HWND bar; static UINT taskbarCreated;
@@ -282,7 +282,21 @@ static void Glass() // nothing behind the page: what it leaves empty shows the d
     if (HDC d = GetDCEx(bar, nullptr, DCX_CACHE)) { RECT r; GetClientRect(bar, &r); FillRect(d, &r, (HBRUSH)GetStockObject(BLACK_BRUSH)); ReleaseDC(bar, d); } // the loading colour is still there under the page; black counts as see-through
 }
 static void Fit() { if (ctl) { RECT r; GetClientRect(bar, &r); ctl->SetBounds(r); } }
-static void HideBar() { if (!shown) return; shown = veiled = false; KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
+// Windows does not always let the bar take the keyboard, and then it never says that the bar lost it. So while the bar is open, every mouse press on the screen is looked at too.
+static void WatchMouse(bool on) { RAWINPUTDEVICE d = { 1, 2, on ? (DWORD)RIDEV_INPUTSINK : (DWORD)RIDEV_REMOVE, on ? bar : nullptr }; RegisterRawInputDevices(&d, 1, sizeof d); }
+static bool Pressed(LPARAM l) { RAWINPUT i; UINT n = sizeof i; return GetRawInputData((HRAWINPUT)l, RID_INPUT, &i, &n, sizeof(RAWINPUTHEADER)) != (UINT)-1 && i.header.dwType == RIM_TYPEMOUSE && (i.data.mouse.usButtonFlags & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN)); }
+static bool Outside() // the pointer is not on the bar as it is cut out right now
+{
+    POINT p; RECT r; if (!GetCursorPos(&p) || !GetWindowRect(bar, &r)) return false;
+    HRGN g = CreateRectRgn(0, 0, 0, 0); bool in = GetWindowRgn(bar, g) != ERROR && PtInRegion(g, p.x - r.left, p.y - r.top); DeleteObject(g); return !in;
+}
+static bool ToFront() // Windows gives the keyboard to the program that had the last key press, so press nothing and ask again
+{
+    if (SetForegroundWindow(bar) && GetForegroundWindow() == bar) return true;
+    INPUT i = {}; i.type = INPUT_MOUSE; SendInput(1, &i, sizeof i); SetForegroundWindow(bar); return GetForegroundWindow() == bar;
+}
+static bool inFront; // the bar has had the keyboard since it opened
+static void HideBar() { if (!shown) return; shown = veiled = inFront = false; WatchMouse(false); KillTimer(bar, T_FRONT); KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
 static void ShowBar(const wchar_t *view = L"")
 {
     KillTimer(bar, T_SUSPEND); POINT p; GetCursorPos(&p); HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof mi }; GetMonitorInfoW(m, &mi); curDpi = Dpi(m);
@@ -292,7 +306,7 @@ static void ShowBar(const wchar_t *view = L"")
     SetWindowPos(bar, HWND_TOPMOST, r.left, r.top, r.right - r.left, H, SWP_NOACTIVATE); Shape(); Fit();
     if (ctl) ctl->SetIsVisible(TRUE); suspended = false; // showing it also wakes a sleeping page
     if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str());
-    shown = true; ShowWindow(bar, SW_SHOW); SetForegroundWindow(bar); SetFocus(bar); if (ctl) ctl->MoveFocus(0);
+    shown = true; ShowWindow(bar, SW_SHOW); WatchMouse(true); inFront = ToFront(); SetTimer(bar, T_FRONT, 300, nullptr); SetFocus(bar); if (ctl) ctl->MoveFocus(0);
     ToPage(wstring(L"{\"type\":\"show\",\"view\":\"") + view + L"\",\"max\":" + std::to_wstring((int)(room * 96.0 / curDpi)) + L"}");
     if (GetTickCount64() - appsAt > 300000 || !appsAt) { appsAt = GetTickCount64(); appWork.Add(ListApps); }
 }
@@ -438,6 +452,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
     {
     case WM_HOTKEY: if (shown && GetForegroundWindow() == h) HideBar(); else ShowBar(); return 0;
     case WM_UPDATED: SetTimer(h, T_RESTART, 5000, nullptr); return 0;
+    case WM_INPUT: if (shown && Pressed(l) && Outside()) HideBar(); break; // the default handler has to clean up after it
     case WM_OPEN: ShowBar(w ? L"settings" : L""); return 0;
     case WM_ACTIVATE: if (LOWORD(w) == WA_INACTIVE && shown) HideBar(); return 0;
     case WM_SETFOCUS: if (ctl) ctl->MoveFocus(0); return 0;
@@ -453,6 +468,11 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         else if (w == T_SNIPT) RunSnipt(sniptCommand);
         else if (w == T_RESTART) { if (Idle()) Restart(true); SetTimer(h, T_RESTART, 15000, nullptr); }
+        else if (w == T_FRONT && shown) // another program came to the front without a click, or never let go of it
+        {
+            HWND f = GetForegroundWindow(); if (f == h) inFront = true; else if (f && inFront) { HideBar(); return 0; } else if (!f || !inFront) { inFront = ToFront(); if (inFront && ctl) ctl->MoveFocus(0); }
+            SetTimer(h, T_FRONT, 300, nullptr);
+        }
         else if (w == T_UNVEIL) { if (veiled) { veiled = false; if (shown) Shape(); } }
         else if (w == T_RETRY) { testDown = false; if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str()); }
         else if (w == T_UPDATE) { if (S.autoUpdate && !updateReady) netWork.Add(CheckUpdate, true); SetTimer(h, T_UPDATE, (S.early ? 1 : 24) * 3600 * 1000, nullptr); }
