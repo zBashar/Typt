@@ -21,5 +21,8 @@ static int Tests()
     ListApps(); wstring p = Pump(3000); Check("apps list", Starts(p, L"{\"type\":\"apps\"") && p.back() == L'}'); printf("     apps: %d\n", (int)knownApps.size());
     FindFiles(L"7", L"it's 100%"); p = Pump(3000); Check("files answer", Starts(p, L"{\"type\":\"files\",\"seq\":7")); SendState(); p = Pump(1000); Check("state", p.find(L"\"vk\":32") != wstring::npos); printf("     %ls\n", p.c_str());
     string gh; bool got = Fetch(L"/zBashar/Snipt/releases/latest/download/snipt.exe", gh, 64u << 20); Check("a GitHub release downloads", got && gh.size() > 100000 && gh[0] == 'M' && gh[1] == 'Z'); // the same route as our own updates
-    curDpi = 144; Check("dpi", Px(640) == 960); printf("%d failed\n", fails); return fails;
+    curDpi = 96; RECT sc = { 0, 0, 5120, 1440 }, wk = { 0, 0, 5120, 1392 }, pl = Place(sc, wk); Check("centered on the screen", pl.left + 320 == 2560 && pl.top + (pl.bottom - pl.top - 7) / 2 == 720 && pl.bottom - pl.top == 647);
+    sc = { -1366, 0, 0, 768 }; wk = { -1366, 40, 0, 768 }; pl = Place(sc, wk); Check("small second screen, taskbar on top", pl.left + 320 == -683 && pl.top + (pl.bottom - pl.top - 7) / 2 == 384 && pl.top >= 40 && pl.bottom <= 768);
+    curDpi = 144; Check("dpi", Px(640) == 960); sc = { 0, 0, 2560, 1440 }; wk = { 0, 0, 2560, 1368 }; pl = Place(sc, wk); Check("centered at 150%", pl.left + 480 == 1280 && pl.top + (pl.bottom - pl.top - Px(7)) / 2 == 720);
+    Rest(pl.bottom - pl.top - Px(7)); Check("closed bar is centered", abs(pl.top + box.top + box.height / 2 - 720) <= 1); printf("%d failed\n", fails); return fails;
 }

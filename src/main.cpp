@@ -32,12 +32,12 @@ static const wchar_t *const kOrigin = L"https://astonishing-rugelach-2c60c1.netl
 // Typt was called Kashkool up to 1.0.1. Its settings folder, start-up entry and window names keep that word, so older copies update without losing anything.
 static const wchar_t *const kClass = L"KashkoolBar", *const kToolClass = L"KashkoolTool";
 enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD };
-enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY };
+enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL };
 enum { M_OPEN = 1, M_SETTINGS, M_QUIT };
 
 static HINSTANCE inst; static HWND bar; static UINT taskbarCreated;
 static ICoreWebView2Environment *env; static ICoreWebView2Controller *ctl; static ICoreWebView2 *web;
-static bool ready, loaded, shown, suspended, updateReady; static int barHeight = 56; static bool darkTheme; static wstring sniptCommand; static ULONGLONG hiddenAt;
+static bool ready, loaded, shown, suspended, updateReady; static bool darkTheme; static wstring sniptCommand; static ULONGLONG hiddenAt;
 static HICON icon;
 
 // ---------- small helpers ----------
@@ -258,21 +258,42 @@ static void SendState()
 static UINT Dpi(HMONITOR m) { typedef HRESULT(WINAPI * F)(HMONITOR, int, UINT *, UINT *); static F f = (F)(void *)GetProcAddress(LoadLibraryW(L"shcore.dll"), "GetDpiForMonitor"); UINT x = 96, y; if (f) f(m, 0, &x, &y); return x ? x : 96; }
 static UINT curDpi = 96;
 static int Px(double v) { return (int)(v * curDpi / 96 + .5); }
-static void Shape() // the window is as big as it can get; only the bar and its hard shadow are cut out of it, so results never resize the page
+// Where the bar sits in its window, in real pixels. The window is always as big as the bar can get, so results never resize the page.
+static struct { int top = 0, height = 0, width = 0, shadow = 0; } box;
+static bool glass;  // the page is ours and drawn over nothing, so the bar can grow and shrink inside the window
+static bool veiled; // shown, but still cut down to nothing until the page has drawn itself closed: otherwise the last results flash by
+static void Shape() // only the bar and its hard shadow are cut out of the window; clicks beside them reach whatever is behind
 {
-    HRGN a = CreateRectRgn(0, 0, Px(640), Px(barHeight)), b = CreateRectRgn(Px(6), Px(6), Px(646), Px(barHeight + 6)); CombineRgn(a, a, b, RGN_OR); DeleteObject(b); SetWindowRgn(bar, a, TRUE);
+    if (veiled) { SetWindowRgn(bar, CreateRectRgn(0, 0, 0, 0), TRUE); return; }
+    HRGN a = CreateRectRgn(0, box.top, box.width, box.top + box.height), b = CreateRectRgn(box.shadow, box.top + box.shadow, box.width + box.shadow, box.top + box.height + box.shadow); CombineRgn(a, a, b, RGN_OR); DeleteObject(b); SetWindowRgn(bar, a, TRUE);
+}
+static void Rest(int room) { box = { (room - Px(58)) / 2, Px(58), Px(640), Px(6) }; }
+// The middle of the closed bar and of the open one is the middle of the screen. The taskbar takes room at one end only, so the bar gets the same amount less at both.
+static RECT Place(const RECT &screen, const RECT &work)
+{
+    int cx = (screen.left + screen.right) / 2, cy = (screen.top + screen.bottom) / 2, half = std::min({ (int)(cy - work.top - Px(16)), (int)(work.bottom - cy - Px(16)), Px(320) });
+    RECT r = { cx - Px(640) / 2, cy - half, 0, 0 }; r.right = r.left + Px(647); r.bottom = cy + half + Px(7); return r;
+}
+static void Glass() // nothing behind the page: what it leaves empty shows the desktop
+{
+    if (glass || !ctl) return; ICoreWebView2Controller2 *c2 = nullptr; if (FAILED(ctl->QueryInterface(__uuidof(ICoreWebView2Controller2), (void **)&c2))) return;
+    glass = SUCCEEDED(c2->SetDefaultBackgroundColor({ 0, 0, 0, 0 })); c2->Release(); if (!glass) return;
+    DWM_BLURBEHIND b = {}; b.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION; b.fEnable = TRUE; b.hRgnBlur = CreateRectRgn(0, 0, -1, -1); DwmEnableBlurBehindWindow(bar, &b); DeleteObject(b.hRgnBlur);
+    if (HDC d = GetDCEx(bar, nullptr, DCX_CACHE)) { RECT r; GetClientRect(bar, &r); FillRect(d, &r, (HBRUSH)GetStockObject(BLACK_BRUSH)); ReleaseDC(bar, d); } // the loading colour is still there under the page; black counts as see-through
 }
 static void Fit() { if (ctl) { RECT r; GetClientRect(bar, &r); ctl->SetBounds(r); } }
-static void HideBar() { if (!shown) return; shown = false; ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
+static void HideBar() { if (!shown) return; shown = veiled = false; KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
 static void ShowBar(const wchar_t *view = L"")
 {
-    KillTimer(bar, T_SUSPEND); POINT p; GetCursorPos(&p); HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof mi }; GetMonitorInfoW(m, &mi); curDpi = Dpi(m); RECT w = mi.rcWork;
-    int W = Px(647), top = (int)((w.bottom - w.top) * .32), H = std::min((int)(w.bottom - w.top) - top - Px(16), Px(640));
-    SetWindowPos(bar, HWND_TOPMOST, w.left + (w.right - w.left - W) / 2, w.top + top, W, H, SWP_NOACTIVATE); Shape(); Fit();
+    KillTimer(bar, T_SUSPEND); POINT p; GetCursorPos(&p); HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST); MONITORINFO mi = { sizeof mi }; GetMonitorInfoW(m, &mi); curDpi = Dpi(m);
+    RECT r = Place(mi.rcMonitor, mi.rcWork); int H = r.bottom - r.top, room = H - Px(7); static int lastH; static UINT lastDpi;
+    if (H != lastH || curDpi != lastDpi) { Rest(room); lastH = H; lastDpi = curDpi; }
+    if (glass && loaded && !shown) { veiled = true; SetTimer(bar, T_UNVEIL, 150, nullptr); }
+    SetWindowPos(bar, HWND_TOPMOST, r.left, r.top, r.right - r.left, H, SWP_NOACTIVATE); Shape(); Fit();
     if (ctl) ctl->SetIsVisible(TRUE); suspended = false; // showing it also wakes a sleeping page
     if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str());
     shown = true; ShowWindow(bar, SW_SHOW); SetForegroundWindow(bar); SetFocus(bar); if (ctl) ctl->MoveFocus(0);
-    ToPage(wstring(L"{\"type\":\"show\",\"view\":\"") + view + L"\",\"max\":" + std::to_wstring((int)(H * 96.0 / curDpi) - 7) + L"}");
+    ToPage(wstring(L"{\"type\":\"show\",\"view\":\"") + view + L"\",\"max\":" + std::to_wstring((int)(room * 96.0 / curDpi)) + L"}");
     if (GetTickCount64() - appsAt > 300000 || !appsAt) { appsAt = GetTickCount64(); appWork.Add(ListApps); }
 }
 
@@ -293,6 +314,7 @@ static bool Ours(const wstring &u) { return Starts(u, (wstring(kOrigin) + L"/").
 static void Tame(ICoreWebView2 *w, bool isBar)
 {
     void *p = nullptr; if (FAILED(w->Settings(&p)) || !p) return; auto *s = (ICoreWebView2Settings *)p; s->SetIsStatusBarEnabled(FALSE); s->SetAreDevToolsEnabled(FALSE);
+    if (isBar) w->AddScriptToExecuteOnDocumentCreated(L"window.KKMID=1", nullptr); // tells the page it may draw the bar in the middle of its window and move inside it
     if (isBar) { s->SetAreDefaultContextMenusEnabled(FALSE); s->SetIsZoomControlEnabled(FALSE); ICoreWebView2Settings3 *s3 = nullptr; if (SUCCEEDED(s->QueryInterface(__uuidof(ICoreWebView2Settings3), (void **)&s3))) { s3->SetAreBrowserAcceleratorKeysEnabled(FALSE); s3->Release(); } }
     else s->SetIsWebMessageEnabled(FALSE); // tools are ordinary pages: they cannot talk to this program
     s->Release(); __int64 tok;
@@ -336,7 +358,12 @@ static void Message(const wstring &msg)
     auto a = Split(msg); const wstring &c = a[0]; auto arg = [&](size_t i) { return i < a.size() ? a[i] : wstring(); };
     auto knows = [&](std::set<wstring> &s, const wstring &v) { std::lock_guard<std::mutex> l(known); return s.count(v) > 0; };
     if (c == L"ready") { ready = true; loaded = true; SendState(); if (shown) ToPage(L"{\"type\":\"show\",\"view\":\"\",\"max\":0}"); appsAt = GetTickCount64(); appWork.Add(ListApps); }
-    else if (c == L"size") { int h = _wtoi(arg(1).c_str()); if (h > 40 && h < 2000 && h != barHeight) { barHeight = h; if (shown) Shape(); } }
+    else if (c == L"box") // top, height, width and shadow, in real pixels
+    {
+        int v[4]; for (int i = 0; i < 4; i++) v[i] = _wtoi(arg(i + 1).c_str()); if (v[0] < 0 || v[1] < 40 || v[1] > 8000 || v[2] < 40 || v[2] > 8000 || v[3] < 0 || v[3] > 100) return;
+        Glass(); bool same = !veiled && box.top == v[0] && box.height == v[1] && box.width == v[2] && box.shadow == v[3]; box = { v[0], v[1], v[2], v[3] }; veiled = false; KillTimer(bar, T_UNVEIL); if (shown && !same) Shape();
+    }
+    else if (c == L"size") { int h = _wtoi(arg(1).c_str()); if (h > 40 && h < 2000) { box = { 0, Px(h), Px(640), Px(6) }; if (shown) Shape(); } } // a page from before the bar was centered
     else if (c == L"hide") HideBar();
     else if (c == L"app") { if (knows(knownApps, arg(1))) { HideBar(); AllowSetForegroundWindow(ASFW_ANY); ShellExecuteW(nullptr, L"open", (L"shell:AppsFolder\\" + arg(1)).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
     else if (c == L"icon") { wstring id = arg(1); bool ap = knows(knownApps, id); if (ap || knows(knownFiles, id)) appWork.Add([id, ap] { SendIcon(id, ap); }); }
@@ -405,7 +432,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_ACTIVATE: if (LOWORD(w) == WA_INACTIVE && shown) HideBar(); return 0;
     case WM_SETFOCUS: if (ctl) ctl->MoveFocus(0); return 0;
     case WM_PAGE: { wstring *s = (wstring *)l; if (web && ready) web->PostWebMessageAsJson(s->c_str()); delete s; return 0; }
-    case WM_ERASEBKGND: { RECT r; GetClientRect(h, &r); HBRUSH b = CreateSolidBrush(darkTheme ? RGB(20, 20, 20) : RGB(230, 230, 225)); FillRect((HDC)w, &r, b); DeleteObject(b); return 1; }
+    case WM_ERASEBKGND: { RECT r; GetClientRect(h, &r); HBRUSH b = CreateSolidBrush(darkTheme ? RGB(20, 20, 20) : RGB(230, 230, 225)); FillRect((HDC)w, &r, glass ? (HBRUSH)GetStockObject(BLACK_BRUSH) : b); DeleteObject(b); return 1; }
     case WM_TIMER:
         KillTimer(h, w);
         if (w == T_SUSPEND && !shown && ctl)
@@ -415,6 +442,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
             else { ICoreWebView2_3 *w3 = nullptr; if (web && SUCCEEDED(web->QueryInterface(__uuidof(ICoreWebView2_3), (void **)&w3))) { auto f = [](HRESULT, BOOL) {}; w3->TrySuspend(new ArgsHB<ICoreWebView2TrySuspendCompletedHandler, decltype(f)>(f)); w3->Release(); suspended = true; } }
         }
         else if (w == T_SNIPT) RunSnipt(sniptCommand);
+        else if (w == T_UNVEIL) { if (veiled) { veiled = false; if (shown) Shape(); } }
         else if (w == T_RETRY) { testDown = false; if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str()); }
         else if (w == T_UPDATE) { if (S.autoUpdate && !updateReady) netWork.Add(CheckUpdate, true); SetTimer(h, T_UPDATE, (S.early ? 1 : 24) * 3600 * 1000, nullptr); }
         return 0;
