@@ -31,8 +31,8 @@ using std::wstring; using std::string;
 static const wchar_t *const kOrigin = L"https://astonishing-rugelach-2c60c1.netlify.app", *const kTestOrigin = L"https://test--astonishing-rugelach-2c60c1.netlify.app", *const kReleases = L"/zBashar/Typt/releases"; // on github.com
 // Typt was called Kashkool up to 1.0.1. Its settings folder, start-up entry and window names keep that word, so older copies update without losing anything.
 static const wchar_t *const kClass = L"KashkoolBar", *const kToolClass = L"KashkoolTool";
-enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD };
-enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL };
+enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD, WM_UPDATED };
+enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART };
 enum { M_OPEN = 1, M_SETTINGS, M_QUIT };
 
 static HINSTANCE inst; static HWND bar; static UINT taskbarCreated;
@@ -238,7 +238,7 @@ static void CheckUpdate()
     DeleteFileW(old.c_str()); // a running program can be renamed but not overwritten
     if (ok && MoveFileW(me.c_str(), old.c_str())) { if (!MoveFileW(nu.c_str(), me.c_str())) { MoveFileW(old.c_str(), me.c_str()); ok = false; } } else ok = false;
     if (!ok) { DeleteFileW(nu.c_str()); State(L"failed"); return; }
-    updateReady = true; State(L"ready", v);
+    updateReady = true; State(L"ready", v); PostMessageW(bar, WM_UPDATED, 0, 0);
 }
 
 // ---------- shortcut and tray ----------
@@ -352,6 +352,15 @@ static void OpenTool(const wstring &path, const wstring &name)
     }));
 }
 
+// ---------- starting again as the new version ----------
+static void Restart(bool quiet) // quiet: the new copy waits for its shortcut instead of opening the bar
+{
+    if (!updateReady) return; wstring p = SelfPath(); size_t n = p.size(); if (n > 4 && p.substr(n - 4) == L".old") p.resize(n - 4);
+    Tray(NIM_DELETE); if ((INT_PTR)ShellExecuteW(nullptr, L"open", p.c_str(), quiet ? L"restarted hidden" : L"restarted", nullptr, SW_SHOWNORMAL) > 32) ExitProcess(0);
+    Tray(NIM_ADD); // the new copy did not start: carry on as this one
+}
+static bool Idle() { return !shown && GetTickCount64() - hiddenAt > 20000 && !FindWindowExW(nullptr, nullptr, kToolClass, nullptr); } // the bar has been closed for a while, and no tool window holds someone's work
+
 // ---------- what the page may ask for ----------
 static void Message(const wstring &msg)
 {
@@ -381,7 +390,7 @@ static void Message(const wstring &msg)
     else if (c == L"auto") { S.autoUpdate = arg(1) == L"1"; SaveSettings(); SendState(); }
     else if (c == L"early") { S.early = arg(1) == L"1"; testDown = false; SaveSettings(); if (web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str()); if (S.early && !updateReady) netWork.Add(CheckUpdate, true); }
     else if (c == L"check") netWork.Add(CheckUpdate, true);
-    else if (c == L"restart") { if (updateReady) { wstring p = SelfPath(); size_t n = p.size(); if (n > 4 && p.substr(n - 4) == L".old") p.resize(n - 4); Tray(NIM_DELETE); ShellExecuteW(nullptr, L"open", p.c_str(), L"restarted", nullptr, SW_SHOWNORMAL); ExitProcess(0); } }
+    else if (c == L"restart") Restart(false);
     else if (c == L"quit") DestroyWindow(bar);
     else if (c == L"sys")
     {
@@ -428,6 +437,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m)
     {
     case WM_HOTKEY: if (shown && GetForegroundWindow() == h) HideBar(); else ShowBar(); return 0;
+    case WM_UPDATED: SetTimer(h, T_RESTART, 5000, nullptr); return 0;
     case WM_OPEN: ShowBar(w ? L"settings" : L""); return 0;
     case WM_ACTIVATE: if (LOWORD(w) == WA_INACTIVE && shown) HideBar(); return 0;
     case WM_SETFOCUS: if (ctl) ctl->MoveFocus(0); return 0;
@@ -442,6 +452,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
             else { ICoreWebView2_3 *w3 = nullptr; if (web && SUCCEEDED(web->QueryInterface(__uuidof(ICoreWebView2_3), (void **)&w3))) { auto f = [](HRESULT, BOOL) {}; w3->TrySuspend(new ArgsHB<ICoreWebView2TrySuspendCompletedHandler, decltype(f)>(f)); w3->Release(); suspended = true; } }
         }
         else if (w == T_SNIPT) RunSnipt(sniptCommand);
+        else if (w == T_RESTART) { if (Idle()) Restart(true); SetTimer(h, T_RESTART, 15000, nullptr); }
         else if (w == T_UNVEIL) { if (veiled) { veiled = false; if (shown) Shape(); } }
         else if (w == T_RETRY) { testDown = false; if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str()); }
         else if (w == T_UPDATE) { if (S.autoUpdate && !updateReady) netWork.Add(CheckUpdate, true); SetTimer(h, T_UPDATE, (S.early ? 1 : 24) * 3600 * 1000, nullptr); }
@@ -465,7 +476,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
 
 int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int)
 {
-    inst = hi; int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc); wstring first = argc > 1 ? argv[1] : L"";
+    inst = hi; int argc; LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc); wstring first = argc > 1 ? argv[1] : L"", second = argc > 2 ? argv[2] : L"";
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 #ifdef TYPT_TESTS
     return Tests();
@@ -482,7 +493,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int)
     bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClass, L"Typt", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, nullptr, nullptr, hi, nullptr); if (!bar) return 1;
     appWork.Start(); fileWork.Start(); netWork.Start(); Tray(NIM_ADD);
     if (!Hot(true)) Tray(NIM_MODIFY, L"Another program is using this shortcut. Close it, or pick another one in Settings.");
-    StartEngine(); SetTimer(bar, T_UPDATE, 60000, nullptr); if (first != L"hidden") ShowBar();
+    StartEngine(); SetTimer(bar, T_UPDATE, 60000, nullptr); if (first != L"hidden" && second != L"hidden") ShowBar();
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;
 }

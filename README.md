@@ -44,7 +44,7 @@ Shift+Space belongs to another program on your PC? Choose other keys in the sett
 ## Updates
 
 Once a day Typt asks GitHub whether there is a newer release. If there is, it downloads it, checks it against the fingerprint
-published beside it and puts it in place. Restart when it suits you. **Check for updates** looks straight away, and **Automatic updates** turns the daily check off.
+published beside it and puts it in place. It restarts by itself once the bar has been closed for a while and no Typt window is open, or right away from the settings. **Check for updates** looks straight away, and **Automatic updates** turns the daily check off.
 
 **Test versions** is off at first. Turn it on to get changes before everyone else, both in the program and in how the bar looks. They may have rough edges.
 
