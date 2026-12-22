@@ -21,10 +21,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{ s: click, e: old }, { s: click, e: new }]
+        include: [{ s: click, e: new, a: "" }, { s: name, e: new, a: "" }, { s: name, e: old, a: "1" }]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with: { name: typt, path: exe }
       - shell: pwsh
-        run: cp exe/${{ matrix.e }}/Typt.exe . ; ./${{ matrix.s }}.ps1
+        run: cp exe/${{ matrix.e }}/Typt.exe . ; ./${{ matrix.s }}.ps1 ${{ matrix.a }}

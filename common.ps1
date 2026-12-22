@@ -30,4 +30,4 @@ function Key($k){ [W]::keybd_event($k,0,0,0); [W]::keybd_event($k,0,2,0) }
 function Post($m,$w=0){ [void][W]::PostMessage((Bar),$m,$w,0) }
 function Ini($u){ mkdir "$env:LOCALAPPDATA\Kashkool" -Force | Out-Null; "[bar]`r`nearly=1`r`nupdates=$u`r`n" | Out-File "$env:LOCALAPPDATA\Kashkool\settings.ini" -Encoding ascii }
 function Shot($n){ $W=[W]::GetSystemMetrics(0);$H=[W]::GetSystemMetrics(1); $b=New-Object Drawing.Bitmap $W,$H; $g=[Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0,0,0,0,$b.Size); $m=New-Object IO.MemoryStream; $b.Save($m,[Drawing.Imaging.ImageFormat]::Jpeg); "PIC $n "+[Convert]::ToBase64String($m.ToArray()) }
-function Ids { (Get-Process Typt -ErrorAction SilentlyContinue | % Id) -join ',' }
+function Ids { (Get-Process Typt,Kashkool -ErrorAction SilentlyContinue | % Id) -join ',' }

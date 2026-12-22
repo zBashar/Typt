@@ -58,7 +58,7 @@ published beside it and puts it in place. It restarts by itself once the bar has
 
 The bar's own page and its tools come from the Kashkool site, so it needs the internet the first time it opens, and the site counts visits anonymously.
 Your apps and files are listed by Windows on your PC, and the search for them happens there. Choosing **Google** under Web sends what you typed to Google.
-Updates come from GitHub, which sees the program's version and, like any visit to a website, your IP address. Settings are a small text file in `%LOCALAPPDATA%\Kashkool`.
+Updates come from GitHub, which sees the program's version and, like any visit to a website, your IP address. Settings are a small text file in `%LOCALAPPDATA%\Typt`.
 
 What the page may ask the program to do is a short list, in `Message` in [src/main.cpp](src/main.cpp). It can only open apps and files that the program itself has listed, and
 tool windows cannot talk to the program at all.
@@ -88,7 +88,7 @@ The second one also makes `build/tests.exe`, which runs on Windows and writes it
 | `src/webview2.h` | Microsoft's WebView2 interfaces, written by `gen.py` |
 | `src/tests.inc` | The tests |
 
-This is the Windows program. The page it shows is part of the Kashkool site and is not in this repository. Typt was called Kashkool up to 1.0.1, and its settings folder still is.
+This is the Windows program. The page it shows is part of the Kashkool site and is not in this repository. Typt was called Kashkool up to 1.0.1.
 
 ## More tools
 

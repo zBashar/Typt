@@ -29,7 +29,8 @@
 using std::wstring; using std::string;
 
 static const wchar_t *const kOrigin = L"https://astonishing-rugelach-2c60c1.netlify.app", *const kTestOrigin = L"https://test--astonishing-rugelach-2c60c1.netlify.app", *const kReleases = L"/zBashar/Typt/releases"; // on github.com
-// Typt was called Kashkool up to 1.0.1. Its settings folder, start-up entry and window names keep that word, so older copies update without losing anything.
+// Typt was called Kashkool up to 1.0.1. The first start of a newer copy moves the program file, its settings and its start-up entry to the new name (DataDir and TakeNewName).
+// Only names that nobody sees keep the old word (the window classes and the mutex), so that an old copy and a new one never run side by side.
 static const wchar_t *const kClass = L"KashkoolBar", *const kToolClass = L"KashkoolTool";
 enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD, WM_UPDATED };
 enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART, T_FRONT };
@@ -43,7 +44,17 @@ static HICON icon;
 // ---------- small helpers ----------
 static wstring Env(const wchar_t *n) { wchar_t b[MAX_PATH * 2]; DWORD k = GetEnvironmentVariableW(n, b, ARRAYSIZE(b)); return wstring(b, k < ARRAYSIZE(b) ? k : 0); }
 static wstring SelfPath() { wchar_t b[2048]; return wstring(b, GetModuleFileNameW(nullptr, b, ARRAYSIZE(b))); }
-static wstring DataDir() { wstring d = Env(L"LOCALAPPDATA") + L"\\Kashkool"; CreateDirectoryW(d.c_str(), nullptr); return d; }
+static wstring FindData()
+{
+    wstring d = Env(L"LOCALAPPDATA") + L"\\Typt", old = Env(L"LOCALAPPDATA") + L"\\Kashkool";
+    if (!PathFileExistsW(d.c_str()) && PathFileExistsW(old.c_str()))
+    {
+        for (int i = 0; i < 50; i++) { if (MoveFileW(old.c_str(), d.c_str())) return d; Sleep(100); } // the web engine of the copy that just closed may still hold it
+        return old; // next time
+    }
+    CreateDirectoryW(d.c_str(), nullptr); return d;
+}
+static wstring DataDir() { static const wstring d = FindData(); return d; }
 static wstring Json(const wstring &s) { wstring o = L"\""; for (wchar_t c : s) { if (c == L'"' || c == L'\\') { o += L'\\'; o += c; } else if (c < 32) { wchar_t b[8]; swprintf(b, 8, L"\\u%04x", c); o += b; } else o += c; } return o + L"\""; }
 static std::vector<wstring> Split(const wstring &s) { std::vector<wstring> o(1); for (wchar_t c : s) if (c == L'\t') o.emplace_back(); else o.back() += c; return o; }
 static bool Starts(const wstring &s, const wchar_t *p) { return !s.compare(0, wcslen(p), p); }
@@ -69,13 +80,56 @@ static void SaveSettings()
     WritePrivateProfileStringW(L"bar", L"updates", S.autoUpdate ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"early", S.early ? L"1" : L"0", f.c_str()); WritePrivateProfileStringW(L"bar", L"snipt", S.snipt.c_str(), f.c_str());
 }
 static const wchar_t *const kRun = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-static bool Startup() { DWORD n = 0; return RegGetValueW(HKEY_CURRENT_USER, kRun, L"Kashkool", RRF_RT_REG_SZ, nullptr, nullptr, &n) == ERROR_SUCCESS; }
-static void SetStartup(bool on)
+static bool Startup() { DWORD n = 0; return RegGetValueW(HKEY_CURRENT_USER, kRun, L"Typt", RRF_RT_REG_SZ, nullptr, nullptr, &n) == ERROR_SUCCESS; }
+static void SetStartup(bool on, const wstring &exe = SelfPath())
 {
-    HKEY k; if (RegCreateKeyExW(HKEY_CURRENT_USER, kRun, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &k, nullptr)) return;
-    wstring v = L"\"" + SelfPath() + L"\" hidden";
-    if (on) RegSetValueExW(k, L"Kashkool", 0, REG_SZ, (const BYTE *)v.c_str(), (DWORD)(v.size() + 1) * 2); else RegDeleteValueW(k, L"Kashkool");
-    RegCloseKey(k);
+    wstring v = L"\"" + exe + L"\" hidden";
+    if (on) RegSetKeyValueW(HKEY_CURRENT_USER, kRun, L"Typt", REG_SZ, v.c_str(), (DWORD)(v.size() + 1) * 2); else RegDeleteKeyValueW(HKEY_CURRENT_USER, kRun, L"Typt");
+}
+
+// ---------- from Kashkool to Typt, once ----------
+static void MoveStartup(const wstring &exe)
+{
+    DWORD n = 0; if (RegGetValueW(HKEY_CURRENT_USER, kRun, L"Kashkool", RRF_RT_REG_SZ, nullptr, nullptr, &n)) return;
+    SetStartup(true, exe); RegDeleteKeyValueW(HKEY_CURRENT_USER, kRun, L"Kashkool");
+    const wchar_t *k = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"; BYTE b[64]; n = sizeof b; // on or off in Task Manager
+    if (!RegGetValueW(HKEY_CURRENT_USER, k, L"Kashkool", RRF_RT_REG_BINARY, nullptr, b, &n)) { RegSetKeyValueW(HKEY_CURRENT_USER, k, L"Typt", REG_BINARY, b, n); RegDeleteKeyValueW(HKEY_CURRENT_USER, k, L"Kashkool"); }
+}
+static void MoveShortcuts(const wstring &from, const wstring &to) // the ones on the desktop, in Start and on the taskbar
+{
+    const wchar_t *sub[] = { L"", L"", L"\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar" }; const KNOWNFOLDERID *id[] = { &FOLDERID_Desktop, &FOLDERID_Programs, &FOLDERID_RoamingAppData };
+    for (int i = 0; i < 3; i++)
+    {
+        PWSTR p = nullptr; if (FAILED(SHGetKnownFolderPath(*id[i], 0, nullptr, &p))) { CoTaskMemFree(p); continue; }
+        wstring dir = wstring(p) + sub[i] + L"\\"; CoTaskMemFree(p); std::vector<wstring> names; WIN32_FIND_DATAW d; HANDLE f = FindFirstFileW((dir + L"*.lnk").c_str(), &d);
+        if (f != INVALID_HANDLE_VALUE) { do names.push_back(d.cFileName); while (FindNextFileW(f, &d)); FindClose(f); }
+        for (auto &n : names)
+        {
+            IShellLinkW *l = nullptr; IPersistFile *pf = nullptr; wchar_t t[2048] = L""; bool ours = false; wstring file = dir + n;
+            if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&l))) && SUCCEEDED(l->QueryInterface(IID_PPV_ARGS(&pf))) && SUCCEEDED(pf->Load(file.c_str(), STGM_READWRITE)) && SUCCEEDED(l->GetPath(t, ARRAYSIZE(t), nullptr, 0)))
+                ours = !_wcsicmp(t, from.c_str()) && SUCCEEDED(l->SetPath(to.c_str())) && SUCCEEDED(pf->Save(file.c_str(), TRUE));
+            if (pf) pf->Release();
+            if (l) l->Release();
+            if (ours && i < 2 && StrStrIW(n.c_str(), L"kashkool")) MoveFileW(file.c_str(), (dir + L"Typt.lnk").c_str()); // a pin on the taskbar is tied to its file name
+        }
+    }
+}
+static bool OlderTypt(const wstring &f) // another copy of this program, not newer than this one
+{
+    DWORD z, n = GetFileVersionInfoSizeW(f.c_str(), &z); if (!n) return false;
+    std::vector<BYTE> b(n); wchar_t *name; VS_FIXEDFILEINFO *a; UINT k; const WORD me[] = { TYPT_NUMBERS };
+    if (!GetFileVersionInfoW(f.c_str(), 0, n, b.data()) || !VerQueryValueW(b.data(), L"\\StringFileInfo\\040904b0\\ProductName", (void **)&name, &k) || !k || wcscmp(name, L"Typt") || !VerQueryValueW(b.data(), L"\\", (void **)&a, &k)) return false;
+    ULONGLONG theirs = (ULONGLONG)a->dwFileVersionMS << 32 | a->dwFileVersionLS, mine = (ULONGLONG)me[0] << 48 | (ULONGLONG)me[1] << 32 | (ULONGLONG)me[2] << 16 | me[3]; return theirs <= mine;
+}
+static bool TakeNewName(bool hidden) // Kashkool.exe becomes Typt.exe and starts again under that name. True: this copy is done
+{
+    wstring me = SelfPath(); size_t cut = me.rfind(L'\\') + 1; wstring to = me.substr(0, cut) + L"Typt.exe"; MoveStartup(me);
+    if (!StrStrIW(me.c_str() + cut, L"kashkool")) return false;
+    for (int i = 0; i < 30 && !DeleteFileW((me + L".old").c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND; i++) Sleep(100); // the copy before the update may still be closing
+    if (!MoveFileExW(me.c_str(), to.c_str(), OlderTypt(to) ? MOVEFILE_REPLACE_EXISTING : 0)) return false;
+    if ((INT_PTR)ShellExecuteW(nullptr, L"open", to.c_str(), hidden ? L"restarted hidden" : L"restarted", nullptr, SW_SHOWNORMAL) <= 32) { MoveFileW(to.c_str(), me.c_str()); return false; }
+    if (Startup()) SetStartup(true, to);
+    MoveShortcuts(me, to); return true;
 }
 
 // ---------- background work, one thread per kind so a slow file search never holds up app icons ----------
@@ -507,7 +561,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int)
         if (first == L"restarted") WaitForSingleObject(one, 10000);
         else { if (HWND o = FindWindowW(kClass, nullptr)) { DWORD pid; GetWindowThreadProcessId(o, &pid); AllowSetForegroundWindow(pid); PostMessageW(o, WM_OPEN, first == L"settings", 0); } return 0; }
     }
-    DeleteFileW((SelfPath() + L".old").c_str()); SetCurrentProcessExplicitAppUserModelID(L"Kashkool.Bar"); LoadSettings(); taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated"); icon = LoadIconW(hi, MAKEINTRESOURCEW(1));
+    if (TakeNewName(first == L"hidden" || second == L"hidden")) return 0;
+    DeleteFileW((SelfPath() + L".old").c_str()); SetCurrentProcessExplicitAppUserModelID(L"Typt"); LoadSettings(); taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated"); icon = LoadIconW(hi, MAKEINTRESOURCEW(1));
     WNDCLASSEXW c = { sizeof c }; c.hInstance = hi; c.lpfnWndProc = BarProc; c.lpszClassName = kClass; c.hIcon = icon; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); RegisterClassExW(&c);
     c.lpfnWndProc = ToolProc; c.lpszClassName = kToolClass; c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassExW(&c);
     bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClass, L"Typt", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, nullptr, nullptr, hi, nullptr); if (!bar) return 1;
