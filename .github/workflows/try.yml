@@ -1,0 +1,34 @@
+name: try on a real window
+on:
+  push:
+    branches: [claude/project-thread-snugwy]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - run: ./build.sh test
+      - uses: actions/upload-artifact@v7
+        with: { name: typt, path: "build/*.exe" }
+  tests:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v7
+        with: { name: typt }
+      - shell: pwsh
+        run: |
+          $p = Start-Process .\tests.exe -PassThru; if (-not $p.WaitForExit(240000)) { $p.Kill() }; Get-Content tests.txt; "exit $($p.ExitCode)"
+  look:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with: { name: typt }
+      - shell: pwsh
+        run: ./try.ps1
