@@ -10,5 +10,8 @@ Hot; Start-Sleep 2; Tell open; Shot open
 Ctl 0xBC; Start-Sleep 1; Say '{DOWN 7}' 500; Shot settings; Say '{ENTER}' 800; Shot switched; Say '{ESC}' 700; if([W]::IsWindowVisible((Bar))){ Say '{ESC}' 700 }
 "OUT closed=$(-not [W]::IsWindowVisible((Bar)))"
 Hot; Start-Sleep 4; Tell listening; Shot listening
+Hot; Start-Sleep 2; "OUT hotkey closed=$(-not [W]::IsWindowVisible((Bar)))"; Start-Sleep 2; Shot closedwhilelistening
+Say 'typed into notepad' 1500; Shot notepad
+Hot; Start-Sleep 4; Shot again
 Say 'hello' 1500; Tell typed; Shot typed
 Say '{ESC}' 800; if([W]::IsWindowVisible((Bar))){ Say '{ESC}' 800 }; Start-Sleep 2; "OUT closed after=$(-not [W]::IsWindowVisible((Bar)))"; Shot after
