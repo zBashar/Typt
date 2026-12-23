@@ -147,12 +147,6 @@ struct DriveList
         if (whole) out.erase(std::remove_if(out.begin(), out.end(), [](const Found &f) { return GetFileAttributesW(Long(f.path).c_str()) == INVALID_FILE_ATTRIBUTES && GetLastError() != ERROR_ACCESS_DENIED; }), out.end()); // changes in there are not followed, only listed once a day
         return out;
     }
-    template <class F> void Under(const wstring &folder, F f) // every file below a folder
-    {
-        std::lock_guard<std::mutex> l(m); UINT32 r = Lookup(folder);
-        if (r) { std::vector<BYTE> in(count - r); in[0] = 1; for (UINT32 i = r + 1; i < count; i++) if (n[i].parent >= r && in[n[i].parent - r] && !gone.count(i)) { in[i - r] = 1; if (!n[i].first) f(string(names + n[i].name), [&] { return Path(i); }, n[i].time); } }
-        wstring k = Key(folder) + L'\\'; for (auto it = extra.lower_bound(k); it != extra.end() && !it->first.compare(0, k.size(), k); ++it) if (!it->second.dir) { const wstring &p = it->second.path; f(Utf8(p.substr(p.rfind(L'\\') + 1)), [&] { return p; }, it->second.time); }
-    }
 };
 static DriveList drives; static std::atomic<bool> findOn{ false }, scanning{ false }, scanNow{ false };
 static std::mutex watchM; static std::map<wstring, HANDLE> watched; static std::vector<Change> during; // changes made while the drives are being read

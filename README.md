@@ -29,7 +29,6 @@ For Windows 10 and 11, 64-bit. It uses the WebView2 engine that comes with Windo
 - **It learns you:** what you open most, and what you type to get it, comes first
 - **Clipboard history:** text, colours, pictures and files you copied, searchable. Enter pastes one into the window you came from
 - **Text shortcuts:** save a reply, a link or a prompt under a short word, then type the word and press Enter to paste it. `{date}` becomes today's date
-- **Client folders:** type a client's name for the folder, the latest design files and the brand's colours, read from Illustrator swatches, `.ase` files or a text file named `colours`
 - **Actions on files:** Ctrl+K on a file copies it or its path. Pictures can be resized, converted or have their background removed. The result is saved beside the original
 - **Icons and logos** are copied as SVG or PNG, saved, or dragged straight into another program
 - **Paste or drop a picture** to turn it into WebP or JPG, or make it half the size
@@ -82,7 +81,6 @@ read pictures among them, and save a new picture beside one. Tool windows cannot
 - The first list of your drives can take a few minutes; your own files come first, programs after. Until it is ready, and when **Search every drive** is off, Typt uses the Windows Search index.
 - Windows' own folders show up only when the whole system is searched, and that part of the list is refreshed once a day. Hidden system files, the recycle bin and Windows' spare copies (WinSxS) are not listed, nor are network drives. USB drives are read again every two hours rather than watched.
 - Pictures copied inside Photoshop, Illustrator and similar programs are not kept, because asking for them can slow those programs down.
-- Print colours are shown as an approximation on screen.
 - Shift+Space can open the bar by accident while typing capitals, and Excel uses it to select a row.
 - The exe is not code-signed, so SmartScreen may ask before the first run.
 
@@ -103,7 +101,6 @@ The second one also makes `build/tests.exe`, which runs on Windows and writes it
 | `src/main.cpp` | The program: the shortcut, tray, apps, Snipt, windows, updates |
 | `src/drives.h` | The list of every drive, and the search in it |
 | `src/clip.h` | Clipboard history and pasting |
-| `src/client.h` | Client folders and brand colours |
 | `src/version.h` | The version |
 | `src/webview2.h` | Microsoft's WebView2 interfaces, written by `gen.py` |
 | `src/tests.inc` | The tests |

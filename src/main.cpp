@@ -44,7 +44,7 @@ static ICoreWebView2Environment *env; static ICoreWebView2Controller *ctl; stati
 static bool ready, loaded, shown, suspended, updateReady; static bool darkTheme; static wstring sniptCommand; static ULONGLONG hiddenAt;
 static HICON icon;
 static HWND front;       // the window the bar opened over: where a paste goes
-static bool busy, stale; // the page is working on a picture; the client folders may have changed
+static bool busy; // the page is working on a picture
 
 // ---------- small helpers ----------
 static wstring Env(const wchar_t *n) { wchar_t b[MAX_PATH * 2]; DWORD k = GetEnvironmentVariableW(n, b, ARRAYSIZE(b)); return wstring(b, k < ARRAYSIZE(b) ? k : 0); }
@@ -320,11 +320,11 @@ static void Tray(DWORD what, const wchar_t *msg = nullptr)
     NOTIFYICONDATAW n = { sizeof n }; n.hWnd = bar; n.uID = 1; n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP; n.uCallbackMessage = WM_TRAY; n.hIcon = icon; wcscpy(n.szTip, L"Typt");
     if (msg) { n.uFlags |= NIF_INFO; wcscpy(n.szInfoTitle, L"Typt"); wcsncpy(n.szInfo, msg, ARRAYSIZE(n.szInfo) - 1); n.dwInfoFlags = NIIF_USER; } Shell_NotifyIconW(what, &n);
 }
-static size_t Clips(); static wstring ClientRoot();
+static size_t Clips();
 static void SendState()
 {
     ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false")
-        + L",\"can\":2,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L",\"clients\":" + Json(ClientRoot()) + L"}");
+        + L",\"can\":2,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
 }
 
 // ---------- the bar's window ----------
@@ -370,7 +370,6 @@ static bool ToFront() // Windows gives the keyboard to the program that had the 
 }
 static bool inFront; // the bar has had the keyboard since it opened
 static void HideBar() { if (!shown) return; shown = veiled = inFront = false; WatchMouse(false); KillTimer(bar, T_FRONT); KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
-static void SendClients();
 static void ShowBar(const wchar_t *view = L"")
 {
     if (HWND f = GetForegroundWindow(); f && f != bar) front = f;
@@ -383,20 +382,19 @@ static void ShowBar(const wchar_t *view = L"")
     if (!loaded && web) web->Navigate((wstring(Origin()) + L"/bar?app").c_str());
     shown = true; ShowWindow(bar, SW_SHOW); WatchMouse(true); inFront = ToFront(); SetTimer(bar, T_FRONT, 300, nullptr); SetFocus(bar); if (ctl) ctl->MoveFocus(0);
     ToPage(wstring(L"{\"type\":\"show\",\"view\":\"") + view + L"\",\"max\":" + std::to_wstring((int)(room * 96.0 / curDpi)) + L"}");
-    if (GetTickCount64() - appsAt > 300000 || !appsAt) { appsAt = GetTickCount64(); appWork.Add(ListApps); stale = true; }
-    if (stale && ready) { stale = false; fileWork.Add(SendClients); } SendState();
+    if (GetTickCount64() - appsAt > 300000 || !appsAt) { appsAt = GetTickCount64(); appWork.Add(ListApps); }
+    SendState();
 }
 
 #include "clip.h"
-#include "client.h"
 static size_t Clips() { std::lock_guard<std::mutex> l(clipM); return clips.size(); }
-static wstring ClientRoot() { std::lock_guard<std::mutex> l(clientM); return clientRoot; }
 
 // ---------- what the page asks to keep, and the files opened from it: those may be opened again without searching first ----------
 static std::vector<wstring> opened; // guarded by known
 static wstring KeepPath(const wstring &n) { return DataDir() + L"\\" + n + L".json"; }
 static void SaveOpened() { wstring o; { std::lock_guard<std::mutex> l(known); for (auto &p : opened) o += p + L"\n"; } WriteAll(DataDir() + L"\\opened.txt", Utf8(o)); }
 static void Opened(const wstring &p) { { std::lock_guard<std::mutex> l(known); opened.erase(std::remove(opened.begin(), opened.end(), p), opened.end()); opened.insert(opened.begin(), p); if (opened.size() > 200) opened.resize(200); } fileWork.Add(SaveOpened); }
+static std::vector<wstring> Lines(const wstring &s) { std::vector<wstring> o(1); for (wchar_t c : s) if (c == L'\n') o.emplace_back(); else if (c != L'\r') o.back() += c; return o; }
 static void SendKept()
 {
     string d; if (opened.empty() && ReadAll(DataDir() + L"\\opened.txt", d, 1 << 20)) for (auto &p : Lines(Wide(d))) if (p.size() > 3 && p[1] == L':' && GetFileAttributesW(Long(p).c_str()) != INVALID_FILE_ATTRIBUTES) { std::lock_guard<std::mutex> l(known); opened.push_back(p); }
@@ -413,11 +411,6 @@ static void SavePicture(const wstring &p, const wstring &tail, const wstring &ex
     wstring stem = p.substr(0, p.rfind(L'.')) + tail; HANDLE f = INVALID_HANDLE_VALUE; for (int i = 1; n && i < 1000; i++) { to = stem + (i > 1 ? L" (" + std::to_wstring(i) + L")" : L"") + L"." + ext; f = CreateFileW(Long(to).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr); if (f != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_EXISTS) break; } // never over a file that is there
     bool ok = f != INVALID_HANDLE_VALUE; if (ok) { DWORD w = 0; ok = WriteFile(f, d.data(), n, &w, nullptr) && w == n; CloseHandle(f); if (!ok) DeleteFileW(Long(to).c_str()); }
     if (ok) { std::lock_guard<std::mutex> l(known); knownFiles.insert(to); } ToPage(L"{\"type\":\"made\",\"path\":" + Json(p) + L",\"to\":" + (ok ? Json(to) : L"\"\"") + L",\"name\":" + (ok ? Json(PathFindFileNameW(to.c_str())) : L"\"\"") + L"}");
-}
-static void PickClients()
-{
-    IFileOpenDialog *d = nullptr; if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d)))) return; HideBar(); d->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM); d->SetTitle(L"The folder that holds your clients' folders");
-    IShellItem *it = nullptr; LPWSTR p = nullptr; if (SUCCEEDED(d->Show(nullptr)) && SUCCEEDED(d->GetResult(&it)) && SUCCEEDED(it->GetDisplayName(SIGDN_FILESYSPATH, &p))) { { std::lock_guard<std::mutex> g(clientM); clientRoot = p; clientAuto = false; } SaveClients(); fileWork.Add(SendClients); } CoTaskMemFree(p); if (it) it->Release(); d->Release(); ShowBar(L"settings");
 }
 
 // ---------- web view plumbing ----------
@@ -490,8 +483,8 @@ static void Message(const wstring &msg)
 {
     auto a = Split(msg); const wstring &c = a[0]; auto arg = [&](size_t i) { return i < a.size() ? a[i] : wstring(); };
     auto knows = [&](std::set<wstring> &s, const wstring &v) { std::lock_guard<std::mutex> l(known); return s.count(v) > 0; };
-    auto file = [&](const wstring &v) { std::lock_guard<std::mutex> l(known); return knownFiles.count(v) || knownClients.count(v) || std::find(opened.begin(), opened.end(), v) != opened.end(); };
-    if (c == L"ready") { ready = true; loaded = true; SendState(); if (shown) ToPage(L"{\"type\":\"show\",\"view\":\"\",\"max\":0}"); appsAt = GetTickCount64(); appWork.Add(ListApps); busy = stale = false; fileWork.Add(SendKept); fileWork.Add(SendClients); }
+    auto file = [&](const wstring &v) { std::lock_guard<std::mutex> l(known); return knownFiles.count(v) || std::find(opened.begin(), opened.end(), v) != opened.end(); };
+    if (c == L"ready") { ready = true; loaded = true; SendState(); if (shown) ToPage(L"{\"type\":\"show\",\"view\":\"\",\"max\":0}"); appsAt = GetTickCount64(); appWork.Add(ListApps); busy = false; fileWork.Add(SendKept); }
     else if (c == L"box") // top, height, width and shadow, in real pixels
     {
         int v[4]; for (int i = 0; i < 4; i++) v[i] = _wtoi(arg(i + 1).c_str()); if (v[0] < 0 || v[1] < 40 || v[1] > 8000 || v[2] < 40 || v[2] > 8000 || v[3] < 0 || v[3] > 100) return;
@@ -528,9 +521,6 @@ static void Message(const wstring &msg)
     else if (c == L"thumb") { UINT64 k = _wcstoui64(arg(1).c_str(), nullptr, 10); clipWork.Add([k] { Clip o; string d; if (!ClipById(k, o) || o.kind != L'i' || !ReadAll(PicturePath(k), d)) return; string b = SmallPng(Locked(d, false), 144, 100); if (!b.empty()) ToPage(L"{\"type\":\"thumb\",\"id\":" + std::to_wstring(k) + L",\"png\":\"" + wstring(b.begin(), b.end()) + L"\"}"); }); }
     else if (c == L"paste") { if (shown && PutClip({ { CF_UNICODETEXT, TextBlock(Unescape(arg(1))) } })) PasteSoon(); }
     else if (c == L"copyfile") { if (file(arg(1))) PutFiles({ arg(1) }); }
-    else if (c == L"client") { wstring p = arg(1); fileWork.Add([p] { SendClient(p); }); }
-    else if (c == L"client1") { wstring p = arg(1); if (file(p) && IsFolder(p)) { { std::lock_guard<std::mutex> l(clientM); clientOwn.erase(std::remove(clientOwn.begin(), clientOwn.end(), p), clientOwn.end()); if (arg(2) == L"1") clientOwn.push_back(p); } SaveClients(); fileWork.Add(SendClients); } }
-    else if (c == L"pickclients") PickClients();
     else if (c == L"busy") busy = arg(1) == L"1";
     else if (c == L"data") { wstring p = arg(1); if (file(p) && Picture(p)) clipWork.Add([p] { SendPicture(p); }); }
     else if (c == L"make") { wstring p = arg(1), t = arg(2), e = arg(3), d = arg(4); bool ok = file(p) && Picture(p) && t.size() < 12 && (e == L"png" || e == L"jpg" || e == L"webp"); for (wchar_t x : t) ok &= x == L'-' || (x < 128 && iswalnum(x)); if (ok) clipWork.Add([p, t, e, d] { SavePicture(p, t, e, d); }); }
@@ -581,7 +571,7 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
     {
     case WM_HOTKEY: if (shown && GetForegroundWindow() == h) HideBar(); else ShowBar(); return 0;
     case WM_CLIPBOARDUPDATE: ClipSeen(); return 0;
-    case WM_LISTED: if (w) stale = true; if (shown) { SendState(); if (stale && l) { stale = false; fileWork.Add(SendClients); } } return 0;
+    case WM_LISTED: if (shown) SendState(); return 0;
     case WM_ENDSESSION: if (w) SaveClips(); return 0;
     case WM_UPDATED: SetTimer(h, T_RESTART, 5000, nullptr); return 0;
     case WM_INPUT: if (shown && Pressed(l) && Outside()) HideBar(); break; // the default handler has to clean up after it
@@ -648,7 +638,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int)
     WNDCLASSEXW c = { sizeof c }; c.hInstance = hi; c.lpfnWndProc = BarProc; c.lpszClassName = kClass; c.hIcon = icon; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); RegisterClassExW(&c);
     c.lpfnWndProc = ToolProc; c.lpszClassName = kToolClass; c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassExW(&c);
     bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClass, L"Typt", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, nullptr, nullptr, hi, nullptr); if (!bar) return 1;
-    appWork.Start(); fileWork.Start(); netWork.Start(); clipWork.Start(); LoadClips(); LoadClients(); FindSwitch(S.find); AddClipboardFormatListener(bar); Tray(NIM_ADD);
+    appWork.Start(); fileWork.Start(); netWork.Start(); clipWork.Start(); LoadClips(); DeleteFileW((DataDir() + L"\\clients.txt").c_str()); /* from the test versions that had client folders */ FindSwitch(S.find); AddClipboardFormatListener(bar); Tray(NIM_ADD);
     if (!Hot(true)) Tray(NIM_MODIFY, L"Another program is using this shortcut. Close it, or pick another one in Settings.");
     StartEngine(); SetTimer(bar, T_UPDATE, 60000, nullptr); if (first != L"hidden" && second != L"hidden") ShowBar();
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
