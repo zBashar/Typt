@@ -98,3 +98,7 @@ This is the Windows program. The page it shows is part of the Kashkool site and 
 ## Licence
 
 [MIT](LICENSE). Microsoft's WebView2 loader has its own licence, see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## Donate
+
+Typt is free and open source. If it helps you, you can [support it on GitHub Sponsors](https://github.com/sponsors/zBashar).
