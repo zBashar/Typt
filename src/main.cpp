@@ -36,7 +36,8 @@ static const wchar_t *const kOrigin = L"https://astonishing-rugelach-2c60c1.netl
 // Only names that nobody sees keep the old word (the window classes and the mutex), so that an old copy and a new one never run side by side.
 static const wchar_t *const kClass = L"KashkoolBar", *const kToolClass = L"KashkoolTool";
 enum { WM_TRAY = WM_APP + 1, WM_OPEN, WM_PAGE, WM_BALLOON, WM_CMD, WM_UPDATED, WM_LISTED };
-enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART, T_FRONT, T_CLIP, T_CLIPSAVE, T_PASTE };
+enum { T_SUSPEND = 1, T_UPDATE, T_SNIPT, T_RETRY, T_UNVEIL, T_RESTART, T_FRONT, T_CLIP, T_CLIPSAVE, T_PASTE, T_VOICE };
+static int voiceTries = 0;
 enum { M_OPEN = 1, M_SETTINGS, M_QUIT };
 
 static HINSTANCE inst; static HWND bar; static UINT taskbarCreated;
@@ -324,7 +325,7 @@ static size_t Clips();
 static void SendState()
 {
     ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false")
-        + L",\"can\":3,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
+        + L",\"can\":4,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
 }
 
 // ---------- the bar's window ----------
@@ -369,7 +370,7 @@ static bool ToFront() // Windows gives the keyboard to the program that had the 
     INPUT i = {}; i.type = INPUT_MOUSE; SendInput(1, &i, sizeof i); SetForegroundWindow(bar); return GetForegroundWindow() == bar;
 }
 static bool inFront; // the bar has had the keyboard since it opened
-static void HideBar() { if (!shown) return; shown = veiled = inFront = false; WatchMouse(false); KillTimer(bar, T_FRONT); KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
+static void HideBar() { if (!shown) return; shown = veiled = inFront = false; WatchMouse(false); KillTimer(bar, T_VOICE); KillTimer(bar, T_FRONT); KillTimer(bar, T_UNVEIL); ShowWindow(bar, SW_HIDE); ToPage(L"{\"type\":\"hid\"}"); hiddenAt = GetTickCount64(); SetTimer(bar, T_SUSPEND, 1500, nullptr); }
 static void ShowBar(const wchar_t *view = L"")
 {
     if (HWND f = GetForegroundWindow(); f && f != bar) front = f;
@@ -526,6 +527,7 @@ static void Message(const wstring &msg)
     else if (c == L"busy") busy = arg(1) == L"1";
     else if (c == L"data") { wstring p = arg(1); if (file(p) && Picture(p)) clipWork.Add([p] { SendPicture(p); }); }
     else if (c == L"make") { wstring p = arg(1), t = arg(2), e = arg(3), d = arg(4); bool ok = file(p) && Picture(p) && t.size() < 12 && (e == L"png" || e == L"jpg" || e == L"webp"); for (wchar_t x : t) ok &= x == L'-' || (x < 128 && iswalnum(x)); if (ok) clipWork.Add([p, t, e, d] { SavePicture(p, t, e, d); }); }
+    else if (c == L"voice") { voiceTries = 0; if (shown) SetTimer(bar, T_VOICE, 60, nullptr); } // Windows' own voice typing, into the bar's box
     else if (c == L"quit") DestroyWindow(bar);
     else if (c == L"sys")
     {
@@ -604,6 +606,17 @@ static LRESULT CALLBACK BarProc(HWND h, UINT m, WPARAM w, LPARAM l)
         else if (w == T_CLIPSAVE) clipWork.Add(SaveClips, false);
         else if (w == T_PASTE) PasteNow();
         else if (w == T_SNIPT) RunSnipt(sniptCommand);
+        else if (w == T_VOICE)
+        {
+            // Win+H starts Windows' voice typing where the caret is. Wait until the keys that opened the bar are up, and never send it to another program.
+            bool held = false; for (int k : { VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_SPACE }) held |= GetAsyncKeyState(k) < 0;
+            if (!shown || ++voiceTries > 50) KillTimer(h, T_VOICE);
+            else if (!held && GetForegroundWindow() == h)
+            {
+                KillTimer(h, T_VOICE); INPUT in[4] = {}; for (auto &x : in) x.type = INPUT_KEYBOARD;
+                in[0].ki.wVk = in[3].ki.wVk = VK_LWIN; in[1].ki.wVk = in[2].ki.wVk = 'H'; in[2].ki.dwFlags = in[3].ki.dwFlags = KEYEVENTF_KEYUP; SendInput(4, in, sizeof(INPUT));
+            }
+        }
         else if (w == T_RESTART) { if (Idle()) Restart(true); SetTimer(h, T_RESTART, 15000, nullptr); }
         else if (w == T_FRONT && shown) // another program came to the front without a click, or never let go of it
         {
