@@ -324,7 +324,7 @@ static size_t Clips();
 static void SendState()
 {
     ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false")
-        + L",\"can\":2,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
+        + L",\"can\":3,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
 }
 
 // ---------- the bar's window ----------
@@ -478,6 +478,7 @@ static void Restart(bool quiet) // quiet: the new copy waits for its shortcut in
 static bool Idle() { return !shown && GetTickCount64() - hiddenAt > 20000 && !FindWindowExW(nullptr, nullptr, kToolClass, nullptr) && !busy && !clipDirty; } // the bar has been closed for a while, and no tool window holds someone's work
 
 // ---------- what the page may ask for ----------
+static wstring Asked(const wstring &text);
 static std::atomic<int> fileNow{ 0 }; // the newest search: older ones still waiting are skipped
 static void Message(const wstring &msg)
 {
@@ -492,6 +493,7 @@ static void Message(const wstring &msg)
     }
     else if (c == L"size") { int h = _wtoi(arg(1).c_str()); if (h > 40 && h < 2000) { box = { 0, Px(h), Px(640), Px(6) }; if (shown) Shape(); } } // a page from before the bar was centered
     else if (c == L"hide") HideBar();
+    else if (c == L"ask") { wstring j = Asked(arg(2)); ToPage(L"{\"type\":\"asked\",\"seq\":" + std::to_wstring(_wtoi(arg(1).c_str())) + L",\"steps\":" + (j.empty() ? L"null" : j) + L"}"); }
     else if (c == L"app") { if (knows(knownApps, arg(1))) { HideBar(); AllowSetForegroundWindow(ASFW_ANY); ShellExecuteW(nullptr, L"open", (L"shell:AppsFolder\\" + arg(1)).c_str(), nullptr, nullptr, SW_SHOWNORMAL); } }
     else if (c == L"icon") { wstring id = arg(1); bool ap = knows(knownApps, id); if (ap || file(id)) appWork.Add([id, ap] { SendIcon(id, ap); }); }
     else if (c == L"files") { wstring s = arg(1), q = arg(2); int k = _wtoi(arg(3).c_str()); bool whole = arg(4) == L"1"; fileNow = _wtoi(s.c_str()); fileWork.Add([s, q, k, whole] { if (fileNow == _wtoi(s.c_str())) FindFiles(s, q, k > 0 ? k : 8, whole); }); }
@@ -532,11 +534,20 @@ static void Message(const wstring &msg)
     }
 }
 
-static wstring Loader() // Microsoft's own small loader travels inside the exe
+static wstring Unpack(const wchar_t *res, const wchar_t *name) // a file that travels inside the exe, put beside the settings
 {
-    HRSRC r = FindResourceW(nullptr, L"WV2LOADER", (LPCWSTR)RT_RCDATA); if (!r) return L""; DWORD n = SizeofResource(nullptr, r); void *d = LockResource(LoadResource(nullptr, r)); wstring p = DataDir() + L"\\WebView2Loader.dll";
+    HRSRC r = FindResourceW(nullptr, res, (LPCWSTR)RT_RCDATA); if (!r) return L""; DWORD n = SizeofResource(nullptr, r); void *d = LockResource(LoadResource(nullptr, r)); wstring p = DataDir() + L"\\" + name;
     WIN32_FILE_ATTRIBUTE_DATA a; if (GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &a) && a.nFileSizeLow == n) { HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); std::vector<BYTE> b(n); DWORD g = 0; bool same = f != INVALID_HANDLE_VALUE && ReadFile(f, b.data(), n, &g, nullptr) && g == n && !memcmp(b.data(), d, n); if (f != INVALID_HANDLE_VALUE) CloseHandle(f); if (same) return p; }
     HANDLE f = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); DWORD w = 0; if (f == INVALID_HANDLE_VALUE) return L""; WriteFile(f, d, n, &w, nullptr); CloseHandle(f); return w == n ? p : L"";
+}
+static wstring Loader() { return Unpack(L"WV2LOADER", L"WebView2Loader.dll"); } // Microsoft's own small loader
+// The assistant: a sentence in, the steps it means out, as JSON. It is a closed part (res/kkai.dll, see the README) and only reads text:
+// it opens nothing and runs nothing. The page shows the steps, and they run when the person presses Enter.
+static wstring Asked(const wstring &text)
+{
+    typedef int (*Ask)(const wchar_t *, wchar_t *, int); static Ask ask; static std::once_flag once;
+    std::call_once(once, [] { wstring p = Unpack(L"KKAI", L"kkai.dll"); HMODULE d = p.empty() ? nullptr : LoadLibraryExW(p.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32); if (d) ask = (Ask)(void *)GetProcAddress(d, "kk_ask"); });
+    if (!ask || text.empty() || text.size() > 200) return L""; std::vector<wchar_t> o(4096); int n = ask(text.c_str(), o.data(), (int)o.size()); return n > 0 ? wstring(o.data(), n) : L"";
 }
 static void NoEngine(HRESULT hr)
 {

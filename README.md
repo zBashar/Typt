@@ -115,3 +115,5 @@ This is the Windows program. The page it shows is part of the Kashkool site and 
 ## Licence
 
 [MIT](LICENSE). Microsoft's WebView2 loader has its own licence, see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+One part is not open: `res/kkai.dll`, the assistant that reads a sentence such as "find the logo and make it a PNG" and names the steps. It is free to use inside Typt, but its code is not published and the MIT licence does not cover it. It only reads the text you type and answers with steps; it never goes online. Typt builds and runs without it: remove the `KKAI` line from `res/app.rc`.
