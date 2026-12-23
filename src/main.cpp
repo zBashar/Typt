@@ -144,7 +144,7 @@ struct Worker
     void Start() { std::thread([this] { CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED); for (;;) { std::function<void()> f; { std::unique_lock<std::mutex> l(m); cv.wait(l, [this] { return !q.empty(); }); f = std::move(q.front()); q.pop_front(); } f(); } }).detach(); }
     void Add(std::function<void()> f, bool only = false) { { std::lock_guard<std::mutex> l(m); if (only) q.clear(); q.push_back(std::move(f)); } cv.notify_one(); }
 };
-static Worker appWork, fileWork, netWork;
+static Worker appWork, fileWork, netWork, seeWork;
 
 // ---------- apps: everything in the Start menu, Store apps included ----------
 static std::mutex known; static std::set<wstring> knownApps, knownFiles; static ULONGLONG appsAt;
@@ -324,7 +324,7 @@ static size_t Clips();
 static void SendState()
 {
     ToPage(L"{\"type\":\"state\",\"mod\":" + std::to_wstring(S.mod) + L",\"vk\":" + std::to_wstring(S.vk) + L",\"ok\":" + (hotOk ? L"true" : L"false") + L",\"startup\":" + (Startup() ? L"true" : L"false") + L",\"auto\":" + (S.autoUpdate ? L"true" : L"false") + L",\"early\":" + (S.early ? L"true" : L"false") + L",\"version\":\"" TYPT_VERSION_W L"\",\"snipt\":" + (FindSnipt().empty() ? L"false" : L"true") + L",\"ready\":" + (updateReady ? L"true" : L"false")
-        + L",\"can\":5,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
+        + L",\"can\":6,\"clip\":" + (S.clip ? L"true" : L"false") + L",\"clips\":" + std::to_wstring(Clips()) + L",\"find\":" + (S.find ? L"true" : L"false") + L",\"count\":" + std::to_wstring(listed.load()) + L",\"seen\":" + std::to_wstring(seen.load()) + L",\"scan\":" + (scanning ? L"true" : L"false") + L"}");
 }
 
 // ---------- the bar's window ----------
@@ -404,6 +404,21 @@ static wstring Unescape(const wstring &s) { string o; for (size_t i = 0; i < s.s
 
 // ---------- pictures: the page does the drawing, this reads the original and saves the result beside it ----------
 static bool Picture(const wstring &p) { for (auto x : { L".png", L".jpg", L".jpeg", L".webp", L".bmp", L".gif", L".avif", L".svg", L".pdf", L".ai" }) if (Ends(p, x)) return true; return false; }
+// Finding a picture by what is in it: the page asks for your pictures a batch at a time and for a small copy of each.
+// The small copies only go to the page in this window; nothing leaves the PC.
+static std::set<wstring> seePics;
+static void SendPics(UINT32 after)
+{
+    UINT32 next = 0; std::vector<std::pair<wstring, UINT32>> r; if (findOn && listed) r = drives.Pictures(after, 200, next);
+    wstring js = L"{\"type\":\"pics\",\"ok\":" + wstring(findOn && listed ? L"true" : L"false") + L",\"next\":" + std::to_wstring(next) + L",\"list\":[";
+    for (size_t i = 0; i < r.size(); i++) js += (i ? L",[" : L"[") + Json(r[i].first) + L"," + std::to_wstring(r[i].second) + L"]";
+    { std::lock_guard<std::mutex> l(known); seePics.clear(); for (auto &x : r) seePics.insert(x.first); } ToPage(js + L"]}");
+}
+static void SendSmall(const wstring &p)
+{
+    string d, b; if (ReadAll(Long(p), d, 40u << 20) && !d.empty()) b = SmallPng(d, 256, 256);
+    ToPage(L"{\"type\":\"small\",\"path\":" + Json(p) + L",\"b64\":\"" + wstring(b.begin(), b.end()) + L"\"}");
+}
 static void SendPicture(const wstring &p) { string d; bool ok = ReadAll(Long(p), d, 60u << 20) && !d.empty(); string b = ok ? Base64(std::vector<BYTE>(d.begin(), d.end())) : ""; ToPage(L"{\"type\":\"data\",\"path\":" + Json(p) + L",\"b64\":\"" + wstring(b.begin(), b.end()) + L"\"}"); }
 static void SavePicture(const wstring &p, const wstring &tail, const wstring &ext, const wstring &b64)
 {
@@ -524,6 +539,14 @@ static void Message(const wstring &msg)
     else if (c == L"paste") { if (shown && PutClip({ { CF_UNICODETEXT, TextBlock(Unescape(arg(1))) } })) PasteSoon(); }
     else if (c == L"copyfile") { if (file(arg(1))) PutFiles({ arg(1) }); }
     else if (c == L"busy") busy = arg(1) == L"1";
+    else if (c == L"pics") { UINT32 a = (UINT32)wcstoul(arg(1).c_str(), nullptr, 10); fileWork.Add([a] { SendPics(a); }); }
+    else if (c == L"seen") // a picture the page remembers: is it still there?
+    {
+        wstring p = arg(1); bool ok = false; for (auto x : { L".jpg", L".jpeg", L".png", L".webp", L".bmp" }) if (Ends(p, x)) ok = true;
+        DWORD at = ok ? GetFileAttributesW(Long(p).c_str()) : INVALID_FILE_ATTRIBUTES; ok = at != INVALID_FILE_ATTRIBUTES && !(at & FILE_ATTRIBUTE_DIRECTORY);
+        if (ok) { std::lock_guard<std::mutex> l(known); knownFiles.insert(p); } ToPage(L"{\"type\":\"seen\",\"path\":" + Json(p) + L",\"ok\":" + (ok ? L"true" : L"false") + L"}");
+    }
+    else if (c == L"small") { wstring p = arg(1); bool ok; { std::lock_guard<std::mutex> l(known); ok = seePics.count(p) > 0; } if (ok) seeWork.Add([p] { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); SendSmall(p); }); }
     else if (c == L"data") { wstring p = arg(1); if (file(p) && Picture(p)) clipWork.Add([p] { SendPicture(p); }); }
     else if (c == L"make") { wstring p = arg(1), t = arg(2), e = arg(3), d = arg(4); bool ok = file(p) && Picture(p) && t.size() < 12 && (e == L"png" || e == L"jpg" || e == L"webp"); for (wchar_t x : t) ok &= x == L'-' || (x < 128 && iswalnum(x)); if (ok) clipWork.Add([p, t, e, d] { SavePicture(p, t, e, d); }); }
     else if (c == L"quit") DestroyWindow(bar);
@@ -650,7 +673,7 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, LPWSTR, int)
     WNDCLASSEXW c = { sizeof c }; c.hInstance = hi; c.lpfnWndProc = BarProc; c.lpszClassName = kClass; c.hIcon = icon; c.hCursor = LoadCursorW(nullptr, (LPCWSTR)IDC_ARROW); RegisterClassExW(&c);
     c.lpfnWndProc = ToolProc; c.lpszClassName = kToolClass; c.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1); RegisterClassExW(&c);
     bar = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, kClass, L"Typt", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, nullptr, nullptr, hi, nullptr); if (!bar) return 1;
-    appWork.Start(); fileWork.Start(); netWork.Start(); clipWork.Start(); LoadClips(); DeleteFileW((DataDir() + L"\\clients.txt").c_str()); /* from the test versions that had client folders */ FindSwitch(S.find); AddClipboardFormatListener(bar); Tray(NIM_ADD);
+    appWork.Start(); fileWork.Start(); seeWork.Start(); netWork.Start(); clipWork.Start(); LoadClips(); DeleteFileW((DataDir() + L"\\clients.txt").c_str()); /* from the test versions that had client folders */ FindSwitch(S.find); AddClipboardFormatListener(bar); Tray(NIM_ADD);
     if (!Hot(true)) Tray(NIM_MODIFY, L"Another program is using this shortcut. Close it, or pick another one in Settings.");
     StartEngine(); SetTimer(bar, T_UPDATE, 60000, nullptr); if (first != L"hidden" && second != L"hidden") ShowBar();
     MSG m; while (GetMessageW(&m, nullptr, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }

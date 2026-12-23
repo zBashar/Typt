@@ -117,6 +117,20 @@ struct DriveList
         if (time && now > time) r -= now - time < 7 * 86400 ? 3 : now - time < 60 * 86400 ? 1 : 0;
         if (deep) r += 12; else if (StrStrIW(path.c_str(), L"\\Program Files") || path.find(L"\\.") != wstring::npos) r += whole ? 6 : 15; return r;
     }
+    // the pictures in your own folders, a batch at a time, for finding one by what is in it
+    std::vector<std::pair<wstring, UINT32>> Pictures(UINT32 after, size_t most, UINT32 &next)
+    {
+        std::vector<std::pair<wstring, UINT32>> out; std::lock_guard<std::mutex> l(m); std::vector<BYTE> under(count); auto nx = gone.begin(); next = 0;
+        for (UINT32 i = 1; i < count; i++)
+        {
+            UINT32 up0 = n[i].parent; BYTE up = under[up0]; if (nx != gone.end() && *nx == i) { up = 1; ++nx; } if (up) { under[i] = 1; continue; }
+            const char *s = names + n[i].name; size_t len = (i + 1 < count ? n[i + 1].name : NameEnd()) - n[i].name - 1; bool dir = n[i].first != 0;
+            if (dir) { if (up0 && (Deep(s, len, !n[up0].parent) || s[0] == '.')) under[i] = 1; continue; }
+            if (i <= after || !up0 || len < 5) continue; bool pic = false; for (auto x : { ".jpg", ".jpeg", ".png", ".webp", ".bmp" }) { size_t k = strlen(x); if (len > k && !_strnicmp(s + len - k, x, k)) pic = true; }
+            if (!pic) continue; if (out.size() == most) { next = out.empty() ? 0 : next; return out; } out.push_back({ Path(i), n[i].time }); next = i;
+        }
+        next = 0; return out;
+    }
     std::vector<Found> Find(const wstring &query, size_t most, bool whole = false, size_t *total = nullptr) // whole: also what Deep names, shortcuts and leftovers
     {
         wstring q = Fold(query); std::vector<wstring> wide; std::vector<string> plain; size_t a = 0; while (a < q.size()) { size_t b = q.find(L' ', a); if (b == wstring::npos) b = q.size(); if (b > a && wide.size() < 6) wide.push_back(q.substr(a, b - a)); a = b + 1; }
