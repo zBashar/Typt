@@ -571,6 +571,7 @@ static void StartEngine()
 {
     typedef HRESULT(STDAPICALLTYPE * Create)(PCWSTR, PCWSTR, void *, void *); wstring p = Loader(); HMODULE d = p.empty() ? nullptr : LoadLibraryExW(p.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
     Create f = d ? (Create)(void *)GetProcAddress(d, "CreateCoreWebView2EnvironmentWithOptions") : nullptr; if (!f) { NoEngine(HRESULT_FROM_WIN32(GetLastError())); return; }
+    SetEnvironmentVariableW(L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", L"--autoplay-policy=no-user-gesture-required"); // the listener may start with the shortcut alone, before any click on the page
     HRESULT hr = f(nullptr, (DataDir() + L"\\web").c_str(), nullptr, OnH<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>([](HRESULT hr, void *e) { if (FAILED(hr) || !e) { NoEngine(hr); return; } env = (ICoreWebView2Environment *)e; env->AddRef(); MakeBarView(); }));
     if (FAILED(hr)) NoEngine(hr);
 }
