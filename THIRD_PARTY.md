@@ -1,6 +1,6 @@
 # Third-party parts
 
-**WebView2Loader.dll** (in `res/`, and inside the exe), from Microsoft's [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2). `src/webview2.h`
+**WebView2Loader.dll** (in `res/`, and inside the exe), from Microsoft's [WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2). `src/webview.rs`
 describes the interfaces of the same SDK. BSD 3-Clause License:
 
 > Copyright (C) Microsoft Corporation. All rights reserved.
@@ -18,3 +18,6 @@ describes the interfaces of the same SDK. BSD 3-Clause License:
 > LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
 > GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
 > LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+**The `windows` crates** (windows, windows-core and the crates they bring), from Microsoft's [windows-rs](https://github.com/microsoft/windows-rs),
+are compiled into the exe. MIT License, Copyright (c) Microsoft Corporation.

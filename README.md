@@ -58,7 +58,7 @@ published beside it and puts it in place. It restarts by itself once the bar has
 
 ### Publishing one
 
-- **To try it first:** raise the version in [src/version.h](src/version.h) (all three lines) and push to the `test` branch. GitHub builds it, tests it on Windows and
+- **To try it first:** raise the version in [Cargo.toml](Cargo.toml) and push to the `test` branch. GitHub builds it, tests it on Windows and
   replaces the test version. Every push makes a newer one. Only copies with **Test versions** on get it.
 - **For everyone:** push the same version to `main`. GitHub publishes the release.
 
@@ -73,7 +73,7 @@ Typt skips whatever password managers mark as private, and text that looks like 
 
 Removing a background happens on your PC too. The first time, it downloads the 84 MB model that does it.
 
-What the page may ask the program to do is a short list, in `Message` in [src/main.cpp](src/main.cpp). It can only open apps and files that the program itself has listed,
+What the page may ask the program to do is a short list, in `message` in [src/bar.rs](src/bar.rs). It can only open apps and files that the program itself has listed,
 read pictures among them, and save a new picture beside one. Tool windows cannot talk to the program at all.
 
 ## Known limits
@@ -86,24 +86,27 @@ read pictures among them, and save a new picture beside one. Tool windows cannot
 
 ## Build it
 
-On Linux, or in WSL, with `g++-mingw-w64-x86-64-posix`:
+Typt is written in Rust. On Linux, or in WSL, with [Rust](https://rustup.rs) and `g++-mingw-w64-x86-64-posix`:
 
 ```
+rustup target add x86_64-pc-windows-gnu
 ./build.sh
 ./build.sh test
 ```
 
-The second one also makes `build/tests.exe`, which runs on Windows and writes its results to `tests.txt`. `build.cmd` is meant for the free
-[Build Tools for Visual Studio](https://visualstudio.microsoft.com/downloads/), but has not been tried yet.
+The second one also makes `build/tests.exe`, which runs on Windows and prints its results. `tools/try.ps1` tries the real window on Windows:
+it opens the bar, searches, pastes from the history, and checks that a copy of the C++ version before it keeps its settings.
 
 | File | |
 | --- | --- |
-| `src/main.cpp` | The program: the shortcut, tray, apps, Snipt, windows, updates |
-| `src/drives.h` | The list of every drive, and the search in it |
-| `src/clip.h` | Clipboard history and pasting |
-| `src/version.h` | The version |
-| `src/webview2.h` | Microsoft's WebView2 interfaces, written by `gen.py` |
-| `src/tests.inc` | The tests |
+| `src/bar.rs` | The bar: the shortcut, tray, windows, and what the page may ask for |
+| `src/web.rs`, `src/webview.rs` | The WebView2 engine. Its interfaces are written by `tools/webview.py` |
+| `src/drives.rs`, `src/files.rs` | The list of every drive, and the search in it |
+| `src/clip.rs` | Clipboard history and pasting |
+| `src/apps.rs`, `src/pictures.rs`, `src/snipt.rs` | Apps and their icons, pictures, Snipt |
+| `src/update.rs`, `src/rename.rs` | Updates, and the move from the name Kashkool |
+| `src/settings.rs`, `src/base.rs` | Settings and small helpers |
+| `tests/tests.rs` | The tests |
 
 This is the Windows program. The page it shows is part of the Kashkool site and is not in this repository. Typt was called Kashkool up to 1.0.1.
 
@@ -116,4 +119,4 @@ This is the Windows program. The page it shows is part of the Kashkool site and 
 
 [MIT](LICENSE). Microsoft's WebView2 loader has its own licence, see [THIRD_PARTY.md](THIRD_PARTY.md).
 
-One part is not open: `res/kkai.dll`, the assistant that reads a sentence such as "find the logo and make it a PNG" and names the steps. It is free to use inside Typt, but its code is not published and the MIT licence does not cover it. It only reads the text you type and answers with steps; it never goes online. Typt builds and runs without it: remove the `KKAI` line from `res/app.rc`.
+One part is not open: `res/kkai.dll`, the assistant that reads a sentence such as "find the logo and make it a PNG" and names the steps. It is free to use inside Typt, but its code is not published and the MIT licence does not cover it. It only reads the text you type and answers with steps; it never goes online. Typt asks it one thing only, in `asked` in [src/web.rs](src/web.rs).
