@@ -352,7 +352,7 @@ fn main() {
     }
     {
         // the history a C++ Typt left behind opens in this one: same file, same lock
-        let old = "1\n7 t 1766500000000 - 11\nfrom before\n9 f 1766400000000 - 9\nC:\\a.txt\n";
+        let old = format!("1\n7 t {0} - 11\nfrom before\n9 f {0} - 8\nC:\\a.txt\n", now_ms());
         _ = std::fs::write(format!("{}\\clipboard\\list.bin", settings::folder()), clip::locked(old.as_bytes(), true));
         clip::HISTORY.lock().unwrap().loaded = false;
         clip::load();

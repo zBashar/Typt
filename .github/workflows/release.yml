@@ -70,8 +70,19 @@ jobs:
           if (-not $p.WaitForExit(240000)) { $p.Kill(); Get-Content tests.txt; throw "The tests did not finish" }
           Get-Content tests.txt
           if ($p.ExitCode -ne 0) { throw "$($p.ExitCode) failed" }
+  window:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: typt
+      - name: The real window, after taking over from the C++ version
+        shell: pwsh
+        run: ./tools/try.ps1
   publish:
-    needs: [build, test]
+    needs: [build, test, window]
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:

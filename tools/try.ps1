@@ -1,0 +1,150 @@
+# Tries the real program on a real Windows desktop, the way a person would use it. It runs on GitHub's Windows
+# machine after every build (see .github/workflows/release.yml) and needs build\Typt.exe.
+#
+#   1  The last C++ test version runs with settings of its own and copies something.
+#   2  The new file takes its place, exactly as the updater does it. Settings, shortcut and history must still be there.
+#   3  The bar opens in the middle, closes on Esc and on a click outside, finds a file, pastes from the history,
+#      writes a text shortcut and shows its settings.
+#   4  A copy still named Kashkool.exe renames itself.
+#
+# A line that starts with PIC is a picture of the screen (JPEG, base64).
+$ErrorActionPreference = 'Continue'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class W {
+ [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; }
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
+ [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
+ [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
+ [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] public static extern int GetDpiForWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
+ [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);
+}
+'@
+[void][W]::SetProcessDPIAware()
+$NUL = [NullString]::Value
+$failed = 0
+function Check($name, $ok) { if ($ok) { "ok    $name" } else { "FAIL  $name"; $script:failed++ } }
+function Bar { [W]::FindWindow('KashkoolBar', $NUL) }
+function Open { [W]::IsWindowVisible((Bar)) }
+function Owner { $p = 0; [void][W]::GetWindowThreadProcessId((Bar), [ref]$p); $p }
+function Key($k) { [W]::keybd_event($k, 0, 0, 0); [W]::keybd_event($k, 0, 2, 0) }
+function With($held, $k) { foreach ($h in $held) { [W]::keybd_event($h, 0, 0, 0) }; Key $k; foreach ($h in $held) { [W]::keybd_event($h, 0, 2, 0) }; Start-Sleep -Milliseconds 500 }
+function Hot { With 0x11, 0x12 0x20; Start-Sleep -Milliseconds 700 }   # Ctrl+Alt+Space, the shortcut set below
+function Ctl($k) { With 0x11 $k }
+function Say($t, $wait = 1200) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds $wait }
+function Copied { Ctl 0x41; Ctl 0x43; Start-Sleep 1; Get-Clipboard -Raw }
+function Click($x, $y) { [void][W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 200; [W]::mouse_event(2, 0, 0, 0, 0); [W]::mouse_event(4, 0, 0, 0, 0); Start-Sleep -Milliseconds 900 }
+function Until($seconds, $test) { for ($i = 0; $i -lt $seconds * 4; $i++) { if (& $test) { return $true }; Start-Sleep -Milliseconds 250 }; $false }
+function Shot($n) {
+  $w = [W]::GetSystemMetrics(0); $h = [W]::GetSystemMetrics(1)
+  $b = New-Object Drawing.Bitmap $w, $h; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size)
+  $m = New-Object IO.MemoryStream; $b.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); "PIC $n " + [Convert]::ToBase64String($m.ToArray())
+}
+function Middle {
+  $h = Bar; $w = New-Object W+R; $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$w); [void][W]::GetWindowRgnBox($h, [ref]$r)
+  $shadow = [int](6 * [W]::GetDpiForWindow($h) / 96)
+  [pscustomobject]@{ x = $w.l + ($r.l + $r.r - $shadow) / 2; y = $w.t + ($r.t + $r.b - $shadow) / 2; height = $r.b - $r.t - $shadow }
+}
+
+$new = (Resolve-Path build\Typt.exe).Path
+$local = $env:LOCALAPPDATA
+$home2 = "$env:TEMP\typt try"; Remove-Item $home2 -Recurse -Force -ErrorAction SilentlyContinue; mkdir $home2 | Out-Null
+$files = 'C:\Clients\Masheed\Posts'; mkdir $files -Force | Out-Null
+$picture = New-Object Drawing.Bitmap 1600, 900; [Drawing.Graphics]::FromImage($picture).Clear([Drawing.Color]::OrangeRed); $picture.Save("$files\Photo day.png")
+
+# 1  the C++ version, as people have it now. Its folder still has the name from before Typt, so that move is tried too.
+mkdir "$local\Kashkool" -Force | Out-Null
+"[bar]`r`nearly=1`r`nupdates=0`r`nmod=3`r`nkey=32`r`n" | Out-File "$local\Kashkool\settings.ini" -Encoding ascii
+$data = "$local\Typt"
+try { Invoke-WebRequest 'https://github.com/zBashar/Typt/releases/download/test/Typt.exe' -OutFile "$home2\Typt.exe" } catch { "no C++ version: $_" }
+$before = (Get-Item "$home2\Typt.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+"The version before: $before"
+if ($before -and $before -notlike '1.1*') {
+  Start-Process "$home2\Typt.exe" -ArgumentList 'hidden'
+  Check 'the C++ version starts' (Until 60 { (Bar) -ne [IntPtr]::Zero })
+  $old = Owner
+  [void](Until 280 { Test-Path "$data\drives.bin" }); Start-Sleep 8
+  Set-Clipboard 'Hello from the history'; Start-Sleep 2
+  Set-Clipboard 'copied in the old version'; Start-Sleep 4
+  Check 'the C++ version kept its history' (Test-Path "$data\clipboard\list.bin")
+  "drives.bin of the C++ version: $([int]((Get-Item "$data\drives.bin" -ErrorAction SilentlyContinue).Length / 1kb)) KB"
+
+  # 2  what its updater does: the running file steps aside, the new one takes its name and starts as "restarted"
+  Rename-Item "$home2\Typt.exe" 'Typt.exe.old'
+  Copy-Item $new "$home2\Typt.exe"
+  Stop-Process -Id $old -Force; Start-Sleep 1
+  Start-Process "$home2\Typt.exe" -ArgumentList 'restarted', 'hidden'
+} else {
+  "The test release is already the Rust one, or could not be fetched: starting fresh."
+  Copy-Item $new "$home2\Typt.exe"
+  Start-Process "$home2\Typt.exe" -ArgumentList 'hidden'
+  [void](Until 280 { Test-Path "$data\drives.bin" })
+  Set-Clipboard 'Hello from the history'; Start-Sleep 2
+}
+Check 'the Rust version starts in its place' (Until 60 { (Bar) -ne [IntPtr]::Zero })
+$mine = Owner
+Check 'it is the new file that runs' ((Get-Process -Id $mine).Path -eq "$home2\Typt.exe" -and (Get-Item "$home2\Typt.exe").VersionInfo.ProductVersion -like '1.1*')
+Check 'the file of the version before is cleared away' (Until 20 { -not (Test-Path "$home2\Typt.exe.old") })
+$ini = Get-Content "$data\settings.ini" -Raw
+Check 'the settings are kept' ($ini -match 'mod=3' -and $ini -match 'key=32' -and $ini -match 'early=1' -and $ini -match 'updates=0')
+Start-Sleep 15   # the page loads
+
+# 3  the window
+Start-Process notepad; Start-Sleep 5; Say 'A ' 500
+Hot
+Check 'the kept shortcut opens the bar' (Until 5 { Open })
+Start-Sleep 1
+$m = Middle; $sx = [W]::GetSystemMetrics(0) / 2; $sy = [W]::GetSystemMetrics(1) / 2
+"The bar's middle is $($m.x), $($m.y); the screen's is $sx, $sy; height $($m.height)"
+Check 'it opens in the middle of the screen' ([Math]::Abs($m.x - $sx) -le 2 -and [Math]::Abs($m.y - $sy) -le 80 -and $m.height -gt 30)
+Shot open
+Say '{ESC}' 700
+Check 'Esc closes it' (-not (Open))
+Hot; [void](Until 5 { Open })
+Click 30 ([W]::GetSystemMetrics(1) - 200)
+Check 'a click outside closes it' (Until 3 { -not (Open) })
+
+Start-Process notepad; Start-Sleep 4; Say 'B ' 500
+Hot; Say 'clipboard' 1500; Say '{ENTER}' 1500; Shot history; Say 'hello' 1200; Say '{ENTER}' 1500
+$got = Copied
+Check "pasted from the history of the version before: [$got]" ($got -like '*Hello from the history*')
+Say '{END}' 300
+
+Hot; Say 'new text' 1500; Say '{ENTER}' 1000; Say 'tnx' 300; Say '{ENTER}' 300; Say 'Thank you' 300; Ctl 0x0D; Start-Sleep 1
+Say '{ESC}' 500; Say '{ESC}' 500; Say '{ESC}' 500
+if (-not (Open)) { Hot }
+Say 'tnx' 1500; Shot shortcut; Say '{ENTER}' 1500
+$got = Copied
+Check "a text shortcut writes its text: [$got]" ($got -like '*Thank you*')
+Check 'the text shortcut is saved' ((Get-Content "$data\texts.json" -Raw -ErrorAction SilentlyContinue) -like '*Thank you*')
+Say '{END}' 300
+
+Hot; Say 'photo day' 2500; Shot search
+Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
+if (-not (Open)) { Hot }
+Ctl 0xBC; Start-Sleep 1; Shot settings; Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
+Check 'closed at the end' (-not (Open))
+
+$p = Get-Process -Id $mine
+"Memory: $([int]($p.PrivateMemorySize64 / 1mb)) MB private, $([int]($p.WorkingSet64 / 1mb)) MB in use, processor $([int]$p.CPU) s"
+Get-ChildItem $data -File | ForEach-Object { "kept $($_.Name) $($_.Length)" }
+Check 'still running' (-not $p.HasExited)
+
+# 4  the name from before Typt
+Stop-Process -Id $mine -Force; Start-Sleep 2
+$k = "$env:TEMP\typt try 2"; Remove-Item $k -Recurse -Force -ErrorAction SilentlyContinue; mkdir $k | Out-Null
+Copy-Item $new "$k\Kashkool.exe"
+Start-Process "$k\Kashkool.exe" -ArgumentList 'hidden'
+Check 'Kashkool.exe becomes Typt.exe' (Until 30 { (Test-Path "$k\Typt.exe") -and -not (Test-Path "$k\Kashkool.exe") })
+Check 'and runs under the new name' (Until 30 { (Bar) -ne [IntPtr]::Zero -and (Get-Process -Id (Owner)).Path -eq "$k\Typt.exe" })
+if ((Bar) -ne [IntPtr]::Zero) { Stop-Process -Id (Owner) -Force }
+
+"$failed failed"
+exit $failed
