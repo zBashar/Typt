@@ -1,4 +1,4 @@
-# Typt - a launcher for Windows
+# Typt
 
 <img src="docs/banner.png" alt="Typt: apps, files, icons, logos, sums and hundreds of tools, one shortcut away">
 
