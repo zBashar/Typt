@@ -1,0 +1,17 @@
+# What the installer needs to know about this program. The code in src/ is the same for all our programs: only this
+# file, the icon and build.sh differ.
+name = Typt
+exe = Typt.exe
+publisher = Bashar
+about = https://github.com/zBashar/Typt
+# The windows that are asked to close before files are replaced or removed: tool windows first, then the bar.
+class = KashkoolTool, KashkoolBar
+# The value under "Run" in the registry that starts the program with Windows, what follows the program's name there,
+# and whether the box starts ticked.
+run = Typt
+run with = hidden
+start = yes
+# Where the settings are. They stay through updates and removal, unless the person asks otherwise.
+settings = %LOCALAPPDATA%\Typt
+# Where newer versions come from. The updater asks nowhere else.
+releases = https://github.com/zBashar/Typt/releases

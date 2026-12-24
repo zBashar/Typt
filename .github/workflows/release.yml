@@ -101,3 +101,62 @@ jobs:
         run: |
           gh release delete test --yes --cleanup-tag || true
           gh release create test build/Typt.exe build/typt.json --target "$GITHUB_SHA" --title "Test version $V" --notes "For trying changes before they are released. Turn on Test versions in the bar's settings to get it." --prerelease
+  setup:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v7
+        with:
+          name: typt
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            setup/target
+          key: setup-${{ hashFiles('setup/Cargo.lock', 'setup/src/**') }}
+          restore-keys: setup-
+      - run: SETUP_VERSION="${{ needs.build.outputs.version }}" setup/build.sh
+      # What the updater on people's PCs reads: the version, and the SHA-256 the installer must have.
+      - run: printf '{"version":"%s","sha256":"%s"}\n' "${{ needs.build.outputs.version }}" "$(sha256sum build/Typt-Setup.exe | cut -d' ' -f1)" | tee build/typt-setup.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: setup
+          path: |
+            build/Typt-Setup.exe
+            build/typt-setup.json
+            build/Typt.exe
+            tools/setup.ps1
+  setup-test:
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-latest, windows-11-arm]
+    name: installer on ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: setup
+      - shell: pwsh
+        env:
+          TYPT_QUIET: 1 # no looking for updates
+          SETUP_DIRECT: 1 # the installer opens the program itself, so that the line above reaches it
+        run: ./tools/setup.ps1 build\Typt-Setup.exe build\Typt.exe -Name Typt -Class KashkoolBar -With hidden
+  setup-publish:
+    needs: [build, publish, setup-test]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: setup
+      - run: gh release upload "${{ github.ref == 'refs/heads/main' && format('v{0}', needs.build.outputs.version) || 'test' }}" build/Typt-Setup.exe build/typt-setup.json --clobber

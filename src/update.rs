@@ -173,6 +173,10 @@ fn check_installed(asked: bool) {
 /// Looks for a newer version, and puts it in place when there is one. Runs on the network thread.
 /// `asked`: someone pressed "Look for updates" and waits for an answer.
 pub fn check(asked: bool) {
+    // Only the tests of the installer set this, so that nothing changes under them.
+    if !asked && std::env::var("TYPT_QUIET").is_ok() {
+        return;
+    }
     if installed() {
         return check_installed(asked);
     }
