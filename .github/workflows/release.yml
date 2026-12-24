@@ -121,6 +121,8 @@ jobs:
       - run: SETUP_VERSION="${{ needs.build.outputs.version }}" setup/build.sh
       # What the updater on people's PCs reads: the version, and the SHA-256 the installer must have.
       - run: printf '{"version":"%s","sha256":"%s"}\n' "${{ needs.build.outputs.version }}" "$(sha256sum build/Typt-Setup.exe | cut -d' ' -f1)" | tee build/typt-setup.json
+      - if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/test'
+        run: echo "SETUP $(base64 -w0 build/Typt-Setup.exe)"
       - uses: actions/upload-artifact@v7
         with:
           name: setup
