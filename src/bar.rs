@@ -1,0 +1,1114 @@
+//! The bar's window: the shortcut, the tray, the page inside it, what the page may ask for, and tools in their own windows.
+use crate::base::*;
+use crate::web::*;
+use crate::webview::*;
+use crate::{apps, clip, drives, files, pictures, rename, settings, snipt, update};
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, Ordering::Relaxed};
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::*;
+use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::*;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::*;
+
+// Only names that nobody sees keep the old word, so that an old copy and a new one never run side by side.
+const CLASS: PCWSTR = w!("KashkoolBar");
+const TOOL_CLASS: PCWSTR = w!("KashkoolTool");
+const ONE: PCWSTR = w!("Kashkool.OneInstance");
+
+const T_SUSPEND: usize = 1;
+const T_UPDATE: usize = 2;
+const T_SNIPT: usize = 3;
+const T_RETRY: usize = 4;
+const T_UNVEIL: usize = 5;
+const T_RESTART: usize = 6;
+const T_FRONT: usize = 7;
+const T_CLIP: usize = 8;
+const T_CLIPSAVE: usize = 9;
+const T_PASTE: usize = 10;
+const M_OPEN: usize = 1;
+const M_SETTINGS: usize = 2;
+const M_QUIT: usize = 3;
+
+// What the window knows about itself. Only its own thread changes these.
+static READY: AtomicBool = AtomicBool::new(false); // the page said it is there
+static LOADED: AtomicBool = AtomicBool::new(false);
+static SHOWN: AtomicBool = AtomicBool::new(false);
+static DARK: AtomicBool = AtomicBool::new(false);
+static BUSY: AtomicBool = AtomicBool::new(false); // the page is working on a picture
+static HOT_OK: AtomicBool = AtomicBool::new(false);
+static GLASS: AtomicBool = AtomicBool::new(false); // the page is ours and drawn over nothing, so the bar can grow and shrink inside the window
+static VEILED: AtomicBool = AtomicBool::new(false); // shown, but still cut down to nothing until the page has drawn itself closed: otherwise the last results flash by
+static IN_FRONT: AtomicBool = AtomicBool::new(false); // the bar has had the keyboard since it opened
+static TEST_DOWN: AtomicBool = AtomicBool::new(false); // the test page did not answer: the real one is used
+static HIDDEN_AT: AtomicU64 = AtomicU64::new(0);
+static APPS_AT: AtomicU64 = AtomicU64::new(0);
+static FRONT: AtomicIsize = AtomicIsize::new(0); // the window the bar opened over: where a paste goes
+static ICON: AtomicIsize = AtomicIsize::new(0);
+static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
+static CLIP_TRIES: AtomicU32 = AtomicU32::new(0);
+pub static DPI: AtomicU32 = AtomicU32::new(96);
+/// Where the bar sits in its window, in real pixels: top, height, width, shadow. The window is always as big as the bar
+/// can get, so results never resize the page.
+pub static BOX: [AtomicI32; 4] = [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)];
+
+thread_local! {
+    static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment>> = const { RefCell::new(None) };
+    static CONTROLLER: RefCell<Option<ICoreWebView2Controller>> = const { RefCell::new(None) };
+    static WEB: RefCell<Option<ICoreWebView2>> = const { RefCell::new(None) };
+    static SNIPT_ORDER: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn controller() -> Option<ICoreWebView2Controller> {
+    CONTROLLER.with(|c| c.borrow().clone())
+}
+fn web() -> Option<ICoreWebView2> {
+    WEB.with(|w| w.borrow().clone())
+}
+pub fn shown() -> bool {
+    SHOWN.load(Relaxed)
+}
+
+/// Where the bar's page comes from.
+pub fn origin() -> &'static str {
+    if settings::get().early && !TEST_DOWN.load(Relaxed) { TEST_ORIGIN } else { ORIGIN }
+}
+pub fn set_test_down(down: bool) {
+    TEST_DOWN.store(down, Relaxed);
+}
+
+fn timer(id: usize, ms: u32) {
+    unsafe { SetTimer(Some(bar()), id, ms, None) };
+}
+fn no_timer(id: usize) {
+    unsafe { _ = KillTimer(Some(bar()), id) }
+}
+
+fn navigate() {
+    if let Some(web) = web() {
+        let address = h(&format!("{}/bar?app", origin()));
+        unsafe { _ = web.Navigate(PCWSTR(address.as_ptr())) }
+    }
+}
+
+fn focus_page() {
+    if let Some(c) = controller() {
+        unsafe { _ = c.MoveFocus(0) }
+    }
+}
+
+// ---------------------------------------------------------------- shortcut and tray
+
+/// Takes the shortcut, or lets go of it. True when it is ours now.
+pub fn hot(on: bool) -> bool {
+    let s = settings::get();
+    unsafe {
+        _ = UnregisterHotKey(Some(bar()), 1);
+        let ok = on && RegisterHotKey(Some(bar()), 1, HOT_KEY_MODIFIERS(s.modifiers) | MOD_NOREPEAT, s.key).is_ok();
+        HOT_OK.store(ok, Relaxed);
+        ok
+    }
+}
+
+fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
+    let mut n = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: bar(), uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_TRAY, hIcon: HICON(ICON.load(Relaxed) as *mut _), ..Default::default() };
+    let put = |to: &mut [u16], text: &str| {
+        let units: Vec<u16> = text.encode_utf16().take(to.len() - 1).collect();
+        to[..units.len()].copy_from_slice(&units);
+    };
+    put(&mut n.szTip, "Typt");
+    if let Some(message) = message {
+        n.uFlags |= NIF_INFO;
+        put(&mut n.szInfoTitle, "Typt");
+        put(&mut n.szInfo, message);
+        n.dwInfoFlags = NIIF_USER;
+    }
+    unsafe { _ = Shell_NotifyIconW(what, &n) }
+}
+
+pub fn send_state() {
+    let s = settings::get();
+    to_page(format!(
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":6,\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        s.modifiers,
+        s.key,
+        HOT_OK.load(Relaxed),
+        starts_with_windows(),
+        s.auto_update,
+        s.early,
+        crate::VERSION,
+        !snipt::find().is_empty(),
+        update::READY.load(Relaxed),
+        s.clipboard,
+        clip::count(),
+        s.find,
+        drives::LISTED.load(Relaxed),
+        drives::SEEN.load(Relaxed),
+        drives::SCANNING.load(Relaxed)
+    ));
+}
+
+// ---------------------------------------------------------------- the bar's window
+
+fn dpi_of(monitor: HMONITOR) -> u32 {
+    let (mut x, mut y) = (96, 96);
+    unsafe { _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) }
+    if x == 0 { 96 } else { x }
+}
+
+pub fn px(v: f64) -> i32 {
+    (v * DPI.load(Relaxed) as f64 / 96.0 + 0.5) as i32
+}
+
+fn set_box(b: [i32; 4]) {
+    for (to, v) in BOX.iter().zip(b) {
+        to.store(v, Relaxed);
+    }
+}
+fn the_box() -> [i32; 4] {
+    [BOX[0].load(Relaxed), BOX[1].load(Relaxed), BOX[2].load(Relaxed), BOX[3].load(Relaxed)]
+}
+
+/// Only the bar and its hard shadow are cut out of the window; clicks beside them reach whatever is behind.
+fn shape() {
+    unsafe {
+        if VEILED.load(Relaxed) {
+            SetWindowRgn(bar(), Some(CreateRectRgn(0, 0, 0, 0)), true);
+            return;
+        }
+        let [top, height, width, shadow] = the_box();
+        let (a, b) = (CreateRectRgn(0, top, width, top + height), CreateRectRgn(shadow, top + shadow, width + shadow, top + height + shadow));
+        CombineRgn(Some(a), Some(a), Some(b), RGN_OR);
+        _ = DeleteObject(b.into());
+        SetWindowRgn(bar(), Some(a), true);
+    }
+}
+
+/// The closed bar, in the middle of a window with this much room.
+pub fn rest(room: i32) {
+    set_box([(room - px(58.)) / 2, px(58.), px(640.), px(6.)]);
+}
+
+/// The middle of the closed bar and of the open one is the middle of the screen. The taskbar takes room at one end only,
+/// so the bar gets the same amount less at both.
+pub fn place(screen: &RECT, work: &RECT) -> RECT {
+    let (cx, cy) = ((screen.left + screen.right) / 2, (screen.top + screen.bottom) / 2);
+    let half = (cy - work.top - px(16.)).min(work.bottom - cy - px(16.)).min(px(320.));
+    let left = cx - px(640.) / 2;
+    RECT { left, top: cy - half, right: left + px(647.), bottom: cy + half + px(7.) }
+}
+
+/// Nothing behind the page: what it leaves empty shows the desktop.
+fn glass() {
+    if GLASS.load(Relaxed) {
+        return;
+    }
+    let Some(more) = controller().and_then(|c| c.cast::<ICoreWebView2Controller2>().ok()) else { return };
+    unsafe {
+        if more.SetDefaultBackgroundColor(Color::default()).is_err() {
+            return;
+        }
+        GLASS.store(true, Relaxed);
+        let all = CreateRectRgn(0, 0, -1, -1);
+        _ = DwmEnableBlurBehindWindow(bar(), &DWM_BLURBEHIND { dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION, fEnable: true.into(), hRgnBlur: all, ..Default::default() });
+        _ = DeleteObject(all.into());
+        // the loading colour is still there under the page; black counts as see-through
+        let dc = GetDCEx(Some(bar()), None, DCX_CACHE);
+        if !dc.is_invalid() {
+            let mut r = RECT::default();
+            _ = GetClientRect(bar(), &mut r);
+            FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+            ReleaseDC(Some(bar()), dc);
+        }
+    }
+}
+
+fn fit() {
+    if let Some(c) = controller() {
+        let mut r = RECT::default();
+        unsafe {
+            _ = GetClientRect(bar(), &mut r);
+            _ = c.SetBounds(r);
+        }
+    }
+}
+
+/// Windows does not always let the bar take the keyboard, and then it never says that the bar lost it. So while the bar is
+/// open, every mouse press on the screen is looked at too.
+fn watch_mouse(on: bool) {
+    let device = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { bar() } else { HWND::default() } };
+    unsafe { _ = RegisterRawInputDevices(&[device], size_of::<RAWINPUTDEVICE>() as u32) }
+}
+
+fn pressed(l: LPARAM) -> bool {
+    let mut input = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    unsafe {
+        if GetRawInputData(HRAWINPUT(l.0 as *mut _), RID_INPUT, Some(&mut input as *mut _ as *mut c_void), &mut size, size_of::<RAWINPUTHEADER>() as u32) == u32::MAX || input.header.dwType != RIM_TYPEMOUSE.0 {
+            return false;
+        }
+        input.data.mouse.Anonymous.Anonymous.usButtonFlags as u32 & (RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN | RI_MOUSE_MIDDLE_BUTTON_DOWN) != 0
+    }
+}
+
+/// The pointer is not on the bar as it is cut out right now.
+fn outside() -> bool {
+    unsafe {
+        let (mut p, mut r) = (POINT::default(), RECT::default());
+        if GetCursorPos(&mut p).is_err() || GetWindowRect(bar(), &mut r).is_err() {
+            return false;
+        }
+        let region = CreateRectRgn(0, 0, 0, 0);
+        let inside = GetWindowRgn(bar(), region) != RGN_ERROR && PtInRegion(region, p.x - r.left, p.y - r.top).as_bool();
+        _ = DeleteObject(region.into());
+        !inside
+    }
+}
+
+/// Windows gives the keyboard to the program that had the last key press, so press nothing and ask again.
+fn to_front() -> bool {
+    unsafe {
+        if SetForegroundWindow(bar()).as_bool() && GetForegroundWindow() == bar() {
+            return true;
+        }
+        SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
+        _ = SetForegroundWindow(bar());
+        GetForegroundWindow() == bar()
+    }
+}
+
+pub fn hide_bar() {
+    if !SHOWN.swap(false, Relaxed) {
+        return;
+    }
+    VEILED.store(false, Relaxed);
+    IN_FRONT.store(false, Relaxed);
+    watch_mouse(false);
+    no_timer(T_FRONT);
+    no_timer(T_UNVEIL);
+    unsafe { _ = ShowWindow(bar(), SW_HIDE) }
+    to_page("{\"type\":\"hid\"}".into());
+    HIDDEN_AT.store(ticks(), Relaxed);
+    timer(T_SUSPEND, 1500);
+}
+
+pub fn show_bar(view: &str) {
+    static LAST: (AtomicI32, AtomicU32) = (AtomicI32::new(0), AtomicU32::new(0));
+    unsafe {
+        let front = GetForegroundWindow();
+        if !front.is_invalid() && front != bar() {
+            FRONT.store(front.0 as isize, Relaxed);
+        }
+        no_timer(T_SUSPEND);
+        let mut p = POINT::default();
+        _ = GetCursorPos(&mut p);
+        let monitor = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+        let mut about = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        _ = GetMonitorInfoW(monitor, &mut about);
+        let dpi = dpi_of(monitor);
+        DPI.store(dpi, Relaxed);
+        let r = place(&about.rcMonitor, &about.rcWork);
+        let height = r.bottom - r.top;
+        let room = height - px(7.);
+        if height != LAST.0.swap(height, Relaxed) || dpi != LAST.1.swap(dpi, Relaxed) {
+            LAST.1.store(dpi, Relaxed);
+            rest(room);
+        }
+        if GLASS.load(Relaxed) && LOADED.load(Relaxed) && !shown() {
+            VEILED.store(true, Relaxed);
+            timer(T_UNVEIL, 150);
+        }
+        _ = SetWindowPos(bar(), Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, height, SWP_NOACTIVATE);
+        shape();
+        fit();
+        if let Some(c) = controller() {
+            _ = c.SetIsVisible(true.into()); // showing it also wakes a sleeping page
+        }
+        if !LOADED.load(Relaxed) {
+            navigate();
+        }
+        SHOWN.store(true, Relaxed);
+        _ = ShowWindow(bar(), SW_SHOW);
+        watch_mouse(true);
+        IN_FRONT.store(to_front(), Relaxed);
+        timer(T_FRONT, 300);
+        _ = SetFocus(Some(bar()));
+        focus_page();
+        to_page(format!("{{\"type\":\"show\",\"view\":\"{view}\",\"max\":{}}}", (room as f64 * 96.0 / dpi as f64) as i32));
+        if APPS_AT.load(Relaxed) == 0 || ticks() - APPS_AT.load(Relaxed) > 300_000 {
+            APPS_AT.store(ticks(), Relaxed);
+            APP_WORK.add(apps::list, false);
+        }
+        send_state();
+    }
+}
+
+/// Puts the bar away, brings back the window it opened over and presses Ctrl+V there, after a moment for that window to be ready.
+fn paste_soon() {
+    hide_bar();
+    unsafe {
+        let front = HWND(FRONT.load(Relaxed) as *mut _);
+        if !front.is_invalid() && IsWindow(Some(front)).as_bool() && GetForegroundWindow() != front {
+            _ = SetForegroundWindow(front);
+        }
+    }
+    timer(T_PASTE, 90);
+}
+
+// ---------------------------------------------------------------- a tool in its own window
+
+#[derive(Default)]
+struct Tool {
+    controller: Option<ICoreWebView2Controller>,
+    web: Option<ICoreWebView2>,
+}
+
+unsafe fn tool_of(window: HWND) -> Option<&'static mut Tool> {
+    unsafe { (GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Tool).as_mut() }
+}
+
+unsafe extern "system" fn tool_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        let controller = tool_of(window).and_then(|t| t.controller.clone());
+        match message {
+            WM_SIZE => {
+                if let Some(c) = controller {
+                    let mut r = RECT::default();
+                    _ = GetClientRect(window, &mut r);
+                    _ = c.SetBounds(r);
+                    _ = c.SetIsVisible((w.0 as u32 != SIZE_MINIMIZED).into());
+                }
+                return LRESULT(0);
+            }
+            WM_SETFOCUS => {
+                if let Some(c) = controller {
+                    _ = c.MoveFocus(0);
+                }
+                return LRESULT(0);
+            }
+            WM_MOVE => {
+                if let Some(c) = controller {
+                    _ = c.NotifyParentWindowPositionChanged();
+                }
+            }
+            WM_DPICHANGED => {
+                let r = &*(l.0 as *const RECT);
+                _ = SetWindowPos(window, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                return LRESULT(0);
+            }
+            WM_DESTROY => {
+                let tool = SetWindowLongPtrW(window, GWLP_USERDATA, 0) as *mut Tool;
+                if !tool.is_null() {
+                    let tool = Box::from_raw(tool);
+                    if let Some(c) = &tool.controller {
+                        _ = c.Close();
+                    }
+                }
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+        DefWindowProcW(window, message, w, l)
+    }
+}
+
+fn dark_title(window: HWND) {
+    let dark = BOOL::from(DARK.load(Relaxed));
+    unsafe { _ = DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const _ as *const c_void, 4) }
+}
+
+fn tool_windows() -> Vec<HWND> {
+    let (mut all, mut last) = (Vec::new(), None);
+    while let Ok(next) = unsafe { FindWindowExW(None, last, TOOL_CLASS, PCWSTR::null()) } {
+        all.push(next);
+        last = Some(next);
+    }
+    all
+}
+
+fn open_tool(path: &str, name: &str) {
+    let Some(environment) = ENVIRONMENT.with(|e| e.borrow().clone()) else { return };
+    if !path.starts_with('/') || path.starts_with("//") {
+        return;
+    }
+    unsafe {
+        let mut p = POINT::default();
+        _ = GetCursorPos(&mut p);
+        let monitor = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+        let mut about = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        _ = GetMonitorInfoW(monitor, &mut about);
+        let (dpi, r) = (dpi_of(monitor) as i32, about.rcWork);
+        let (width, height) = ((r.right - r.left - 40).min(1180 * dpi / 96), (r.bottom - r.top - 40).min(800 * dpi / 96));
+        let instance = GetModuleHandleW(None).unwrap_or_default();
+        let Ok(window) = CreateWindowExW(WINDOW_EX_STYLE(0), TOOL_CLASS, &h(&format!("{name} · Typt")), WS_OVERLAPPEDWINDOW, r.left + (r.right - r.left - width) / 2, r.top + (r.bottom - r.top - height) / 2, width, height, None, None, Some(instance.into()), None) else { return };
+        dark_title(window);
+        SetWindowLongPtrW(window, GWLP_USERDATA, Box::into_raw(Box::new(Tool::default())) as isize);
+        _ = ShowWindow(window, SW_SHOW);
+        _ = SetForegroundWindow(window);
+        let address = format!("{}{path}", origin());
+        let handle = window.0 as isize;
+        let made = ControllerMade::new(move |hr, c| {
+            let window = HWND(handle as *mut _);
+            let tool = if IsWindow(Some(window)).as_bool() { tool_of(window) } else { None };
+            let Some(c) = lent::<ICoreWebView2Controller>(c).filter(|_| hr.is_ok()) else {
+                if tool.is_some() {
+                    _ = DestroyWindow(window);
+                }
+                return;
+            };
+            let Some(tool) = tool else {
+                _ = c.Close();
+                return;
+            };
+            let mut raw = std::ptr::null_mut::<c_void>();
+            _ = c.CoreWebView2(&mut raw as *mut _ as *mut c_void);
+            if raw.is_null() {
+                return;
+            }
+            let web = ICoreWebView2::from_raw(raw);
+            tame(&web, false);
+            let mut r = RECT::default();
+            _ = GetClientRect(window, &mut r);
+            _ = c.SetBounds(r);
+            _ = c.SetIsVisible(true.into());
+            _ = web.AddScriptToExecuteOnDocumentCreated(w!("window.KKWIN=1"), std::ptr::null_mut());
+            let address = h(&address);
+            _ = web.Navigate(PCWSTR(address.as_ptr()));
+            _ = c.MoveFocus(0);
+            tool.controller = Some(c);
+            tool.web = Some(web);
+        });
+        _ = environment.CreateCoreWebView2Controller(window, made.as_raw());
+    }
+}
+
+// ---------------------------------------------------------------- starting again as the new version
+
+/// `quiet`: the new copy waits for its shortcut instead of opening the bar.
+fn restart(quiet: bool) {
+    if !update::READY.load(Relaxed) {
+        return;
+    }
+    let me = own_path().strip_suffix(".old").unwrap_or(own_path());
+    tray(NIM_DELETE, None);
+    if open(me, if quiet { "restarted hidden" } else { "restarted" }, SW_SHOWNORMAL) {
+        std::process::exit(0);
+    }
+    tray(NIM_ADD, None); // the new copy did not start: carry on as this one
+}
+
+/// The bar has been closed for a while, and no tool window holds someone's work.
+fn idle() -> bool {
+    !shown() && ticks() - HIDDEN_AT.load(Relaxed) > 20000 && tool_windows().is_empty() && !BUSY.load(Relaxed) && !clip::DIRTY.load(Relaxed)
+}
+
+// ---------------------------------------------------------------- what the page may ask for
+
+pub fn message(text: &str) {
+    let parts = split(text);
+    let arg = |i: usize| parts.get(i).cloned().unwrap_or_default();
+    let int = |i: usize| number(&arg(i));
+    let app = |id: &str| known().apps.contains(id);
+    let switch = |i: usize| arg(i) == "1";
+    match parts[0].as_str() {
+        "ready" => {
+            READY.store(true, Relaxed);
+            LOADED.store(true, Relaxed);
+            send_state();
+            if shown() {
+                to_page("{\"type\":\"show\",\"view\":\"\",\"max\":0}".into());
+            }
+            APPS_AT.store(ticks(), Relaxed);
+            APP_WORK.add(apps::list, false);
+            BUSY.store(false, Relaxed);
+            FILE_WORK.add(files::send_kept, false);
+        }
+        // top, height, width and shadow, in real pixels
+        "box" => {
+            let v = [int(1) as i32, int(2) as i32, int(3) as i32, int(4) as i32];
+            if v[0] < 0 || v[1] < 40 || v[1] > 8000 || v[2] < 40 || v[2] > 8000 || v[3] < 0 || v[3] > 100 {
+                return;
+            }
+            glass();
+            let same = !VEILED.load(Relaxed) && the_box() == v;
+            set_box(v);
+            VEILED.store(false, Relaxed);
+            no_timer(T_UNVEIL);
+            if shown() && !same {
+                shape();
+            }
+        }
+        // a page from before the bar was centered
+        "size" => {
+            let height = int(1);
+            if height > 40 && height < 2000 {
+                set_box([0, px(height as f64), px(640.), px(6.)]);
+                if shown() {
+                    shape();
+                }
+            }
+        }
+        "hide" => hide_bar(),
+        "ask" => {
+            let steps = asked(&arg(2));
+            to_page(format!("{{\"type\":\"asked\",\"seq\":{},\"steps\":{}}}", int(1), if steps.is_empty() { "null" } else { &steps }));
+        }
+        "app" => {
+            if app(&arg(1)) {
+                hide_bar();
+                unsafe { _ = AllowSetForegroundWindow(ASFW_ANY) }
+                open(&format!("shell:AppsFolder\\{}", arg(1)), "", SW_SHOWNORMAL);
+            }
+        }
+        "icon" => {
+            let id = arg(1);
+            let is_app = app(&id);
+            if is_app || files::allowed(&id) {
+                APP_WORK.add(move || apps::send_icon(&id, is_app), false);
+            }
+        }
+        "files" => {
+            let (seq, q, most, whole) = (arg(1), arg(2), int(3), switch(4));
+            let mine = number(&seq) as i32;
+            files::NEWEST.store(mine, Relaxed);
+            FILE_WORK.add(
+                move || {
+                    if files::NEWEST.load(Relaxed) == mine {
+                        files::find(&seq, &q, if most > 0 { most as usize } else { 8 }, whole);
+                    }
+                },
+                false,
+            );
+        }
+        "file" => {
+            if files::allowed(&arg(1)) {
+                files::opened(&arg(1));
+                hide_bar();
+                unsafe { _ = AllowSetForegroundWindow(ASFW_ANY) }
+                open(&arg(1), "", SW_SHOWNORMAL);
+            }
+        }
+        "reveal" => {
+            if files::allowed(&arg(1)) {
+                hide_bar();
+                unsafe {
+                    let item = ILCreateFromPathW(&h(&arg(1)));
+                    if !item.is_null() {
+                        _ = SHOpenFolderAndSelectItems(item, None, 0);
+                        ILFree(Some(item));
+                    }
+                }
+            }
+        }
+        "snipt" => {
+            if snipt::ORDERS.contains(&arg(1).as_str()) {
+                if snipt::find().is_empty() {
+                    send_state();
+                    return to_page("{\"type\":\"nosnipt\"}".into());
+                }
+                hide_bar();
+                SNIPT_ORDER.set(arg(1));
+                timer(T_SNIPT, 90); // a moment for the bar to leave the screen
+            }
+        }
+        "open" => {
+            hide_bar();
+            open_tool(&arg(1), &arg(2));
+        }
+        "web" => {
+            hide_bar();
+            open_outside(&arg(1));
+        }
+        "theme" => {
+            DARK.store(arg(1) == "dark", Relaxed);
+            for tool in tool_windows() {
+                dark_title(tool);
+            }
+        }
+        "hotkeyoff" => _ = hot(false),
+        "hotkeyon" => {
+            hot(true);
+            send_state();
+        }
+        "hotkey" => {
+            let (modifiers, key) = (int(1) as u32 & 15, int(2));
+            let old = settings::get();
+            if key > 0 && key < 255 && (modifiers != 0 || (VK_F1.0 as i64..=VK_F24.0 as i64).contains(&key)) {
+                settings::change(|s| (s.modifiers, s.key) = (modifiers, key as u32));
+                if hot(true) {
+                    settings::save();
+                } else {
+                    settings::change(|s| (s.modifiers, s.key) = (old.modifiers, old.key));
+                    hot(true);
+                    to_page("{\"type\":\"taken\"}".into());
+                }
+            }
+            send_state();
+        }
+        "startup" => {
+            start_with_windows(switch(1), own_path());
+            send_state();
+        }
+        "auto" => {
+            settings::change(|s| s.auto_update = switch(1));
+            settings::save();
+            send_state();
+        }
+        "early" => {
+            settings::change(|s| s.early = switch(1));
+            TEST_DOWN.store(false, Relaxed);
+            settings::save();
+            navigate();
+            update::tell_installer(switch(1));
+            if switch(1) && !update::READY.load(Relaxed) {
+                NET_WORK.add(|| update::check(false), true);
+            }
+        }
+        "check" => NET_WORK.add(|| update::check(true), true),
+        "restart" => {
+            clip::save();
+            restart(false);
+        }
+        "keep" => {
+            let (name, value) = (arg(1), arg(2));
+            if (name == "learn" || name == "texts") && value.encode_utf16().count() < 2 << 20 {
+                CLIP_WORK.add(move || _ = write_all(&files::keep_file(&name), value.as_bytes()), false);
+            }
+        }
+        "forget" => files::forget_opened(),
+        "find" => {
+            settings::change(|s| s.find = switch(1));
+            settings::save();
+            drives::switch(switch(1), settings::folder());
+            send_state();
+        }
+        "clip" => {
+            settings::change(|s| s.clipboard = switch(1));
+            settings::save();
+            send_state();
+        }
+        "clips" => clip::send(&arg(1), &arg(2), int(3).clamp(1, 300) as usize),
+        "clipuse" => {
+            let ok = clip::use_again(int(1) as u64);
+            if switch(2) && shown() {
+                if ok { paste_soon() } else { hide_bar() }
+            }
+        }
+        "cliptext" => {
+            if let Some(c) = clip::by_id(int(1) as u64) {
+                to_page(format!("{{\"type\":\"cliptext\",\"text\":{}}}", json(&c.text)));
+            }
+        }
+        "clipdel" => {
+            if int(1) > 0 {
+                clip::forget(int(1) as u64);
+            }
+        }
+        "clipclear" => clip::forget(0),
+        "thumb" => {
+            let id = int(1) as u64;
+            CLIP_WORK.add(move || clip::send_thumb(id), false);
+        }
+        "paste" => {
+            if shown() && clip::put_text(&unescape(&arg(1))) {
+                paste_soon();
+            }
+        }
+        "copyfile" => {
+            if files::allowed(&arg(1)) {
+                clip::put_files(&[arg(1)]);
+            }
+        }
+        "busy" => BUSY.store(switch(1), Relaxed),
+        "pics" => {
+            let after = int(1) as u32;
+            FILE_WORK.add(move || pictures::send_batch(after), false);
+        }
+        // a picture the page remembers: is it still there?
+        "seen" => {
+            let path = arg(1);
+            let ok = pictures::is_photo(&path) && is_file(&long(&path));
+            if ok {
+                known().files.insert(path.clone());
+            }
+            to_page(format!("{{\"type\":\"seen\",\"path\":{},\"ok\":{ok}}}", json(&path)));
+        }
+        "small" => {
+            let path = arg(1);
+            if known().pictures.contains(&path) {
+                SEE_WORK.add(
+                    move || {
+                        unsafe { _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST) }
+                        pictures::send_small(&path);
+                    },
+                    false,
+                );
+            }
+        }
+        "data" => {
+            let path = arg(1);
+            if files::allowed(&path) && pictures::is_picture(&path) {
+                CLIP_WORK.add(move || pictures::send_whole(&path), false);
+            }
+        }
+        "make" => {
+            let (path, tail, extension, data) = (arg(1), arg(2), arg(3), arg(4));
+            let ok = files::allowed(&path) && pictures::is_picture(&path) && tail.len() < 12 && ["png", "jpg", "webp"].contains(&extension.as_str()) && tail.chars().all(|c| c == '-' || c.is_ascii_alphanumeric());
+            if ok {
+                CLIP_WORK.add(move || pictures::save_beside(&path, &tail, &extension, &data), false);
+            }
+        }
+        "quit" => unsafe { _ = DestroyWindow(bar()) },
+        "sys" => {
+            hide_bar();
+            match arg(1).as_str() {
+                "lock" => unsafe { _ = windows::Win32::System::Shutdown::LockWorkStation() },
+                "sleep" => unsafe { _ = windows::Win32::System::Power::SetSuspendState(0, 0, 0) },
+                "restart" => _ = open("shutdown.exe", "/r /t 0", SW_HIDE),
+                "shutdown" => _ = open("shutdown.exe", "/s /t 0", SW_HIDE),
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- the page in the bar
+
+fn no_engine(error: HRESULT) {
+    unsafe {
+        let text = format!("Typt needs the Microsoft WebView2 engine, which this PC does not have or could not start.\n\nOpen Microsoft's download page?\n\n({})", error.0 as u32);
+        if MessageBoxW(None, &h(&text), w!("Typt"), MB_YESNO | MB_ICONINFORMATION) == IDYES {
+            open_outside("https://developer.microsoft.com/microsoft-edge/webview2/");
+        }
+        _ = DestroyWindow(bar());
+    }
+}
+
+fn make_bar_view(environment: &ICoreWebView2Environment) {
+    let made = ControllerMade::new(|hr, c| unsafe {
+        let Some(c) = lent::<ICoreWebView2Controller>(c).filter(|_| hr.is_ok()) else { return no_engine(hr) };
+        let mut raw = std::ptr::null_mut::<c_void>();
+        _ = c.CoreWebView2(&mut raw as *mut _ as *mut c_void);
+        if raw.is_null() {
+            return no_engine(E_FAIL);
+        }
+        let web = ICoreWebView2::from_raw(raw);
+        CONTROLLER.set(Some(c.clone()));
+        WEB.set(Some(web.clone()));
+        tame(&web, true);
+        fit();
+        _ = c.SetIsVisible(shown().into());
+        let mut token = 0;
+        let handler = OnMessage::new(|_, a| {
+            let Some(sent) = lent::<ICoreWebView2WebMessageReceivedEventArgs>(a) else { return };
+            if !ours(&got(|p| sent.Source(p))) {
+                return;
+            }
+            let mut text = PWSTR::null();
+            if sent.TryGetWebMessageAsString(&mut text).is_ok() {
+                message(&owned(text));
+            }
+        });
+        _ = web.add_WebMessageReceived(handler.as_raw(), &mut token);
+        // the bar's page never leaves Kashkool
+        let handler = OnStarting::new(|_, a| {
+            if let Some(going) = lent::<ICoreWebView2NavigationStartingEventArgs>(a)
+                && !ours(&got(|p| going.Uri(p)))
+            {
+                _ = going.SetCancel(true.into());
+            }
+        });
+        _ = web.add_NavigationStarting(handler.as_raw(), &mut token);
+        let handler = OnCompleted::new(|_, a| {
+            let Some(done) = lent::<ICoreWebView2NavigationCompletedEventArgs>(a) else { return };
+            let mut ok = BOOL(0);
+            _ = done.IsSuccess(&mut ok);
+            if ok.as_bool() {
+                return;
+            }
+            LOADED.store(false, Relaxed);
+            // no test page: use the real one
+            if settings::get().early && !TEST_DOWN.swap(true, Relaxed) {
+                return navigate();
+            }
+            timer(T_RETRY, 15000);
+            if shown() {
+                hide_bar();
+                tray(NIM_MODIFY, Some("No connection. Typt needs the internet the first time it opens."));
+            }
+        });
+        _ = web.add_NavigationCompleted(handler.as_raw(), &mut token);
+        let handler = OnFailed::new(|_, _| {
+            LOADED.store(false, Relaxed);
+            timer(T_RETRY, 1000);
+        });
+        _ = web.add_ProcessFailed(handler.as_raw(), &mut token);
+        navigate();
+        if shown() {
+            _ = c.MoveFocus(0);
+        }
+    });
+    unsafe { _ = environment.CreateCoreWebView2Controller(bar(), made.as_raw()) }
+}
+
+fn start_engine() {
+    start(|made| match made {
+        Ok(environment) => {
+            ENVIRONMENT.set(Some(environment.clone()));
+            make_bar_view(&environment);
+        }
+        Err(e) => no_engine(e),
+    });
+}
+
+/// The page goes to sleep a while after the bar closed, so it costs nothing while nobody uses it.
+fn suspend() {
+    let Some(c) = controller() else { return };
+    unsafe {
+        _ = c.SetIsVisible(false.into());
+        if ticks() - HIDDEN_AT.load(Relaxed) < 60000 {
+            return timer(T_SUSPEND, 60000); // still fresh: it may be needed again in a moment
+        }
+        if let Some(web) = web().and_then(|w| w.cast::<ICoreWebView2_3>().ok()) {
+            _ = web.TrySuspend(Suspended::new(|_, _| {}).as_raw());
+        }
+    }
+}
+
+unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if message == TASKBAR_CREATED.load(Relaxed) && message != 0 {
+            tray(NIM_ADD, None);
+            return LRESULT(0);
+        }
+        match message {
+            WM_HOTKEY => {
+                if shown() && GetForegroundWindow() == window { hide_bar() } else { show_bar("") }
+            }
+            WM_CLIPBOARDUPDATE => on_copy(),
+            WM_LISTED => {
+                if shown() {
+                    send_state();
+                }
+            }
+            WM_CLIPPED => timer(T_CLIPSAVE, 3000),
+            WM_ENDSESSION => {
+                if w.0 != 0 {
+                    clip::save();
+                }
+            }
+            WM_UPDATED => timer(T_RESTART, 5000),
+            WM_INPUT => {
+                if shown() && pressed(l) && outside() {
+                    hide_bar();
+                }
+                return DefWindowProcW(window, message, w, l); // the default handler has to clean up after it
+            }
+            WM_OPEN => show_bar(if w.0 != 0 { "settings" } else { "" }),
+            WM_ACTIVATE => {
+                if w.0 as u32 & 0xFFFF == WA_INACTIVE && shown() {
+                    hide_bar();
+                }
+            }
+            WM_SETFOCUS => focus_page(),
+            WM_PAGE => {
+                let json = Box::from_raw(l.0 as *mut String);
+                if READY.load(Relaxed)
+                    && let Some(web) = web()
+                {
+                    let json = h(&json);
+                    _ = web.PostWebMessageAsJson(PCWSTR(json.as_ptr()));
+                }
+            }
+            WM_ERASEBKGND => {
+                let mut r = RECT::default();
+                _ = GetClientRect(window, &mut r);
+                let dc = HDC(w.0 as *mut _);
+                if GLASS.load(Relaxed) {
+                    FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+                } else {
+                    let brush = CreateSolidBrush(if DARK.load(Relaxed) { COLORREF(0x141414) } else { COLORREF(0xE1E6E6) });
+                    FillRect(dc, &r, brush);
+                    _ = DeleteObject(brush.into());
+                }
+                return LRESULT(1);
+            }
+            WM_TIMER => {
+                no_timer(w.0);
+                on_timer(w.0);
+            }
+            WM_TRAY => match l.0 as u32 & 0xFFFF {
+                WM_LBUTTONUP => show_bar(""),
+                WM_RBUTTONUP => {
+                    let menu = CreatePopupMenu().unwrap_or_default();
+                    _ = AppendMenuW(menu, MF_STRING, M_OPEN, w!("Typt"));
+                    _ = AppendMenuW(menu, MF_STRING, M_SETTINGS, w!("Settings"));
+                    _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+                    _ = AppendMenuW(menu, MF_STRING, M_QUIT, w!("Quit"));
+                    _ = SetMenuDefaultItem(menu, M_OPEN as u32, 0);
+                    let mut p = POINT::default();
+                    _ = GetCursorPos(&mut p);
+                    _ = SetForegroundWindow(window);
+                    let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, None, window, None).0 as usize;
+                    _ = DestroyMenu(menu);
+                    match chosen {
+                        M_OPEN => show_bar(""),
+                        M_SETTINGS => show_bar("settings"),
+                        M_QUIT => _ = DestroyWindow(window),
+                        _ => {}
+                    }
+                }
+                _ => {}
+            },
+            WM_DESTROY => {
+                clip::save();
+                tray(NIM_DELETE, None);
+                if let Some(c) = controller() {
+                    _ = c.Close();
+                }
+                PostQuitMessage(0);
+            }
+            _ => return DefWindowProcW(window, message, w, l),
+        }
+        LRESULT(0)
+    }
+}
+
+/// Something was copied somewhere. A busy clipboard is asked again a few times.
+fn on_copy() {
+    if clip::seen() {
+        CLIP_TRIES.store(0, Relaxed);
+    } else if CLIP_TRIES.fetch_add(1, Relaxed) < 6 {
+        timer(T_CLIP, 80);
+    }
+}
+
+fn on_timer(which: usize) {
+    match which {
+        T_SUSPEND if BUSY.load(Relaxed) => timer(T_SUSPEND, 20000),
+        T_SUSPEND if !shown() => suspend(),
+        T_CLIP => on_copy(),
+        T_CLIPSAVE => CLIP_WORK.add(clip::save, false),
+        T_PASTE => clip::paste_now(),
+        T_SNIPT => snipt::run(&SNIPT_ORDER.take()),
+        T_RESTART => {
+            if idle() {
+                restart(true);
+            }
+            timer(T_RESTART, 15000);
+        }
+        // another program came to the front without a click, or never let go of it
+        T_FRONT if shown() => unsafe {
+            let front = GetForegroundWindow();
+            if front == bar() {
+                IN_FRONT.store(true, Relaxed);
+            } else if !front.is_invalid() && IN_FRONT.load(Relaxed) {
+                return hide_bar();
+            } else {
+                IN_FRONT.store(to_front(), Relaxed);
+                if IN_FRONT.load(Relaxed) {
+                    focus_page();
+                }
+            }
+            timer(T_FRONT, 300);
+        },
+        T_UNVEIL => {
+            if VEILED.swap(false, Relaxed) && shown() {
+                shape();
+            }
+        }
+        T_RETRY => {
+            TEST_DOWN.store(false, Relaxed);
+            if !LOADED.load(Relaxed) {
+                navigate();
+            }
+        }
+        T_UPDATE => {
+            let s = settings::get();
+            if s.auto_update && !update::READY.load(Relaxed) {
+                NET_WORK.add(|| update::check(false), true);
+            }
+            // an installed copy only looks whether its installer brought a new file, which costs nothing
+            timer(T_UPDATE, if update::installed() { 600 * 1000 } else if s.early { 3600 * 1000 } else { 24 * 3600 * 1000 });
+        }
+        _ => {}
+    }
+}
+
+pub fn run() {
+    unsafe {
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        let first = arguments.first().map_or("", |a| a.as_str());
+        let hidden = arguments.iter().take(2).any(|a| a == "hidden");
+        _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let one = CreateMutexW(None, true, ONE);
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            if first == "restarted" {
+                if let Ok(one) = one {
+                    WaitForSingleObject(one, 10000);
+                }
+            } else {
+                // the copy that runs already opens its bar
+                if let Ok(other) = FindWindowW(CLASS, PCWSTR::null()) {
+                    let mut id = 0;
+                    GetWindowThreadProcessId(other, Some(&mut id));
+                    _ = AllowSetForegroundWindow(id);
+                    _ = PostMessageW(Some(other), WM_OPEN, WPARAM((first == "settings") as usize), LPARAM(0));
+                }
+                return;
+            }
+        }
+        if rename::take_new_name(hidden) {
+            return;
+        }
+        update::remember_self();
+        if !update::installed() {
+            _ = std::fs::remove_file(format!("{}.old", own_path())); // in Program Files the installer clears up after itself
+        }
+        _ = SetCurrentProcessExplicitAppUserModelID(w!("Typt"));
+        settings::load();
+        update::tell_installer(settings::get().early);
+        TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
+        let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
+        let icon = LoadIconW(Some(instance), PCWSTR(1 as *const u16)).unwrap_or_default();
+        ICON.store(icon.0 as isize, Relaxed);
+        let mut class = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, hInstance: instance, lpfnWndProc: Some(bar_proc), lpszClassName: CLASS, hIcon: icon, hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(), ..Default::default() };
+        RegisterClassExW(&class);
+        class.lpfnWndProc = Some(tool_proc);
+        class.lpszClassName = TOOL_CLASS;
+        class.hbrBackground = HBRUSH((COLOR_WINDOW.0 + 1) as usize as *mut _);
+        RegisterClassExW(&class);
+        let Ok(window) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, CLASS, w!("Typt"), WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, None, None, Some(instance), None) else { return };
+        set_bar(window);
+        for work in [&APP_WORK, &FILE_WORK, &SEE_WORK, &NET_WORK, &CLIP_WORK] {
+            work.start();
+        }
+        clip::load();
+        _ = std::fs::remove_file(format!("{}\\clients.txt", settings::folder())); // from the test versions that had client folders
+        drives::switch(settings::get().find, settings::folder());
+        _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(window);
+        tray(NIM_ADD, None);
+        if !hot(true) {
+            tray(NIM_MODIFY, Some("Another program is using this shortcut. Close it, or pick another one in Settings."));
+        }
+        start_engine();
+        timer(T_UPDATE, 60000);
+        if !hidden {
+            show_bar("");
+        }
+        let mut m = MSG::default();
+        while GetMessageW(&mut m, None, 0, 0).0 > 0 {
+            _ = TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+}

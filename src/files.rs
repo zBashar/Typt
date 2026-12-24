@@ -1,0 +1,161 @@
+//! Files: answers a search from our own list of every drive. While that is off or not made yet, the search index
+//! Windows keeps answers. Also what the page asks to keep, and the files opened from the bar.
+use crate::base::*;
+use crate::{drives, settings};
+use std::sync::atomic::AtomicI32;
+use windows::Win32::System::Com::*;
+use windows::Win32::System::Variant::VARIANT;
+use windows::core::*;
+
+/// The newest search: older ones still waiting are skipped.
+pub static NEWEST: AtomicI32 = AtomicI32::new(0);
+
+const INVARIANT: u32 = 0x7F;
+
+/// Calls a method or reads a property of an object that is only known by name.
+unsafe fn call(object: &IDispatch, name: &str, kind: DISPATCH_FLAGS, arguments: &[VARIANT]) -> Result<VARIANT> {
+    unsafe {
+        let (name, mut id) = (h(name), 0);
+        object.GetIDsOfNames(&GUID::zeroed(), &PCWSTR(name.as_ptr()), 1, INVARIANT, &mut id)?;
+        let mut reversed: Vec<VARIANT> = arguments.iter().rev().cloned().collect();
+        let parameters = DISPPARAMS { rgvarg: reversed.as_mut_ptr(), cArgs: reversed.len() as u32, ..Default::default() };
+        let mut result = VARIANT::default();
+        object.Invoke(id, &GUID::zeroed(), INVARIANT, kind, &parameters, Some(&mut result), None, None)?;
+        Ok(result)
+    }
+}
+
+unsafe fn field(rows: &IDispatch, i: i32) -> String {
+    unsafe {
+        (|| -> Result<String> {
+            let fields = IDispatch::try_from(&call(rows, "Fields", DISPATCH_PROPERTYGET, &[])?)?;
+            let item = IDispatch::try_from(&call(&fields, "Item", DISPATCH_PROPERTYGET, &[VARIANT::from(i)])?)?;
+            Ok(String::from_utf16_lossy(&BSTR::try_from(&call(&item, "Value", DISPATCH_PROPERTYGET, &[])?)?))
+        })()
+        .unwrap_or_default()
+    }
+}
+
+/// Up to eight files from the index of Windows whose name holds `q`, newest first.
+fn from_windows(q: &str) -> Vec<(String, String)> {
+    let mut like = String::new();
+    for c in q.chars() {
+        match c {
+            '\'' => like += "''",
+            '%' | '_' | '[' => like += &format!("[{c}]"),
+            c => like.push(c),
+        }
+    }
+    let mut found: Vec<(String, String)> = Vec::new();
+    unsafe {
+        _ = (|| -> Result<()> {
+            let connection: IDispatch = CoCreateInstance(&CLSIDFromProgID(w!("ADODB.Connection"))?, None, CLSCTX_INPROC_SERVER)?;
+            let rows: IDispatch = CoCreateInstance(&CLSIDFromProgID(w!("ADODB.Recordset"))?, None, CLSCTX_INPROC_SERVER)?;
+            let question = format!("SELECT TOP 40 System.ItemPathDisplay, System.ItemNameDisplay FROM SystemIndex WHERE SCOPE='file:' AND System.FileName LIKE '%{like}%' ORDER BY System.DateModified DESC");
+            let opened = call(&connection, "Open", DISPATCH_METHOD, &[VARIANT::from("Provider=Search.CollatorDSO;Extended Properties='Application=Windows';")])
+                .and_then(|_| call(&rows, "Open", DISPATCH_METHOD, &[VARIANT::from(question.as_str()), VARIANT::from(connection.clone())]));
+            if opened.is_ok() {
+                for _ in 0..40 {
+                    if found.len() >= 8 || call(&rows, "EOF", DISPATCH_PROPERTYGET, &[]).is_ok_and(|end| bool::try_from(&end).unwrap_or(true)) {
+                        break;
+                    }
+                    let (path, name) = (field(&rows, 0), field(&rows, 1));
+                    if !path.is_empty() && !holds_any_case(&path, "\\AppData\\") && !holds_any_case(&path, "\\node_modules\\") && !ends(&path, ".lnk") && !found.iter().any(|f| f.0 == path) {
+                        let name = if name.is_empty() { leaf(&path).to_string() } else { name };
+                        found.push((path, name));
+                    }
+                    if call(&rows, "MoveNext", DISPATCH_METHOD, &[]).is_err() {
+                        break;
+                    }
+                }
+            }
+            _ = call(&rows, "Close", DISPATCH_METHOD, &[]);
+            _ = call(&connection, "Close", DISPATCH_METHOD, &[]);
+            Ok(())
+        })();
+    }
+    found
+}
+
+/// Answers the page's search number `seq`. `whole`: the whole system, Windows and the programs too.
+pub fn find(seq: &str, q: &str, most: usize, whole: bool) {
+    let seq = number(seq);
+    if drives::ready() {
+        let (list, total) = drives::DRIVES.lock().unwrap().find(q, most.min(1000), whole);
+        let mut js = format!("{{\"type\":\"files\",\"seq\":{seq},\"total\":{total},\"list\":[");
+        for (i, f) in list.iter().enumerate() {
+            js += &format!("{}[{},{},{},{}]", if i > 0 { "," } else { "" }, json(&f.path), json(&f.name), f.dir as u8, f.time as u64 * 1000);
+        }
+        {
+            let mut known = known();
+            if known.files.len() > 5000 {
+                known.files.clear();
+            }
+            known.files.extend(list.into_iter().map(|f| f.path));
+        }
+        return to_page(js + "]}");
+    }
+    let found = from_windows(q);
+    let mut js = format!("{{\"type\":\"files\",\"seq\":{seq},\"list\":[");
+    for (i, (path, name)) in found.iter().enumerate() {
+        js += &format!("{}[{},{}]", if i > 0 { "," } else { "" }, json(path), json(name));
+    }
+    {
+        let mut known = known();
+        if known.files.len() > 2000 {
+            known.files.clear();
+        }
+        known.files.extend(found.into_iter().map(|f| f.0));
+    }
+    to_page(js + "]}");
+}
+
+/// The page may open this: the program listed it, or it was opened from the bar before.
+pub fn allowed(path: &str) -> bool {
+    let known = known();
+    known.files.contains(path) || known.opened.iter().any(|p| p == path)
+}
+
+// ---------------------------------------------------------------- what the page asks to keep, and the files opened from it
+
+fn opened_file() -> String {
+    format!("{}\\opened.txt", settings::folder())
+}
+
+pub fn keep_file(name: &str) -> String {
+    format!("{}\\{name}.json", settings::folder())
+}
+
+pub fn save_opened() {
+    let all: String = known().opened.iter().map(|p| format!("{p}\n")).collect();
+    write_all(&opened_file(), all.as_bytes());
+}
+
+/// A file was opened from the bar: it goes to the top of the list.
+pub fn opened(path: &str) {
+    {
+        let mut known = known();
+        known.opened.retain(|p| p != path);
+        known.opened.insert(0, path.to_string());
+        known.opened.truncate(200);
+    }
+    FILE_WORK.add(save_opened, false);
+}
+
+pub fn forget_opened() {
+    known().opened.clear();
+    FILE_WORK.add(save_opened, false);
+}
+
+/// What the page learned, its text shortcuts, and the files opened from it.
+pub fn send_kept() {
+    if known().opened.is_empty()
+        && let Some(saved) = read_all(&opened_file(), 1 << 20)
+    {
+        let still: Vec<String> = String::from_utf8_lossy(&saved).lines().filter(|p| p.len() > 3 && p.as_bytes()[1] == b':' && there(&long(p))).map(String::from).collect();
+        known().opened.extend(still);
+    }
+    let read = |name: &str| read_all(&keep_file(name), 4 << 20).map_or(String::new(), |d| String::from_utf8_lossy(&d).into_owned());
+    let list = known().opened.iter().map(|p| json(p)).collect::<Vec<_>>().join(",");
+    to_page(format!("{{\"type\":\"kept\",\"learn\":{},\"texts\":{},\"mine\":[{list}]}}", json(&read("learn")), json(&read("texts"))));
+}

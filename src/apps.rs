@@ -1,0 +1,52 @@
+//! Apps: everything in the Start menu, Store apps included, and the icons of apps and files.
+use crate::base::*;
+use crate::pictures;
+use std::collections::BTreeSet;
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::DeleteObject;
+use windows::Win32::UI::Shell::*;
+use windows::core::*;
+
+/// Sends the page the list, and remembers it: only these may be started.
+pub fn list() {
+    let mut ids = BTreeSet::new();
+    let mut js = String::from("{\"type\":\"apps\",\"list\":[");
+    unsafe {
+        let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:AppsFolder"), None) else { return };
+        if let Ok(all) = folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) {
+            loop {
+                let mut one = [None];
+                if all.Next(&mut one, None).is_err() {
+                    break;
+                }
+                let Some(item) = one[0].take() else { break };
+                let (Ok(name), Ok(id)) = (item.GetDisplayName(SIGDN_NORMALDISPLAY), item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)) else { continue };
+                let (name, id) = (owned(name), owned(id));
+                let document = [".txt", ".html", ".htm", ".url", ".chm", ".pdf", ".rtf"].iter().any(|x| id.rfind('.').is_some_and(|dot| id[dot..].eq_ignore_ascii_case(x)));
+                if !document && !holds_any_case(&name, "uninstall") && !id.starts_with("http") && ids.insert(id.clone()) {
+                    js += &format!("{}[{},{}]", if ids.len() > 1 { "," } else { "" }, json(&id), json(&name));
+                }
+            }
+        }
+    }
+    known().apps = ids;
+    to_page(js + "]}");
+}
+
+/// The icon of an app or of a file, as a PNG for the page.
+pub fn send_icon(id: &str, app: bool) {
+    let path = if app { format!("shell:AppsFolder\\{id}") } else { id.to_string() };
+    let png = unsafe {
+        (|| -> Result<Vec<u8>> {
+            let maker: IShellItemImageFactory = SHCreateItemFromParsingName(&h(&path), None)?;
+            let bitmap = maker.GetImage(SIZE { cx: 48, cy: 48 }, SIIGBF_ICONONLY)?;
+            let png = pictures::png_of(bitmap);
+            _ = DeleteObject(bitmap.into());
+            Ok(png)
+        })()
+        .unwrap_or_default()
+    };
+    if !png.is_empty() {
+        to_page(format!("{{\"type\":\"icon\",\"id\":{},\"png\":\"{}\"}}", json(id), base64(&png)));
+    }
+}

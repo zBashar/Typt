@@ -1,10 +1,9 @@
 # Builds and tests every push, and publishes from two branches:
 #   test  a test version. Only copies with "Test versions" switched on get it. It replaces the test version before it.
-#   main  a release for everyone, when the version in src/version.h is a new one. Otherwise nothing is published.
+#   main  a release for everyone, when the version in Cargo.toml is a new one. Otherwise nothing is published.
 name: release
 on:
   push:
-    branches: [main, test]
   pull_request:
 permissions:
   contents: read
@@ -22,19 +21,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          v=$(sed -n 's/#define TYPT_VERSION "\(.*\)"/\1/p' src/version.h)
-          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No version in src/version.h"; exit 1; }
-          grep -qx "#define TYPT_VERSION_W L\"$v\"" src/version.h && grep -qx "#define TYPT_NUMBERS ${v//./,},0" src/version.h || { echo "The three lines in src/version.h do not match"; exit 1; }
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          [[ $v =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No version in Cargo.toml"; exit 1; }
           if gh release view "v$v" >/dev/null 2>&1; then new=false; else new=true; fi
           publish=false
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = main ]; then publish=$new; fi
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = test ]; then
-            [ $new = true ] || { echo "$v is already released. Raise src/version.h first, or nobody will see this as newer."; exit 1; }
-            n=$GITHUB_RUN_NUMBER; publish=true
-            sed -i "s/$v\"/$v-test.$n\"/; s/${v//./,},0/${v//./,},$n/" src/version.h; v=$v-test.$n
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then publish=$new; fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/test ]; then
+            [ $new = true ] || { echo "$v is already released. Raise the version in Cargo.toml first, or nobody will see this as newer."; exit 1; }
+            publish=true
           fi
-          cat src/version.h; echo "version=$v" >> "$GITHUB_OUTPUT"; echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          # everything but a release carries the number of this run, as test versions always have
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            v=$v-test.$GITHUB_RUN_NUMBER
+            sed -i "0,/^version/s/^version = .*/version = \"$v\"/" Cargo.toml
+          fi
+          echo "version=$v" | tee -a "$GITHUB_OUTPUT"; echo "publish=$publish" >> "$GITHUB_OUTPUT"
+      - run: rustup target add x86_64-pc-windows-gnu
       - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: rust-${{ hashFiles('Cargo.lock', 'src/**') }}
+          restore-keys: rust-
       - run: ./build.sh test
       - run: printf '{"version":"%s","sha256":"%s"}\n' "${{ steps.version.outputs.version }}" "$(sha256sum build/Typt.exe | cut -d' ' -f1)" | tee build/typt.json
       - uses: actions/upload-artifact@v7
@@ -44,17 +54,20 @@ jobs:
             build/Typt.exe
             build/typt.json
             build/tests.exe
+            tools/*.ps1
   test:
     needs: build
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/download-artifact@v7
         with:
           name: typt
-      - shell: pwsh
+      - name: The parts that need no page
+        shell: pwsh
         run: |
-          $p = Start-Process .\tests.exe -PassThru
-          if (-not $p.WaitForExit(120000)) { $p.Kill(); Get-Content tests.txt; throw "The tests did not finish" }
+          $p = Start-Process build\tests.exe -PassThru -NoNewWindow -RedirectStandardOutput tests.txt
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Get-Content tests.txt; throw "The tests did not finish" }
           Get-Content tests.txt
           if ($p.ExitCode -ne 0) { throw "$($p.ExitCode) failed" }
   publish:
@@ -72,8 +85,8 @@ jobs:
         with:
           name: typt
       - if: github.ref_name == 'main'
-        run: gh release create "v$V" Typt.exe typt.json --target "$GITHUB_SHA" --title "Typt $V" --generate-notes --latest
+        run: gh release create "v$V" build/Typt.exe build/typt.json --target "$GITHUB_SHA" --title "Typt $V" --generate-notes --latest
       - if: github.ref_name == 'test'
         run: |
           gh release delete test --yes --cleanup-tag || true
-          gh release create test Typt.exe typt.json --target "$GITHUB_SHA" --title "Test version $V" --notes "For trying changes before they are released. Turn on Test versions in the bar's settings to get it." --prerelease
+          gh release create test build/Typt.exe build/typt.json --target "$GITHUB_SHA" --title "Test version $V" --notes "For trying changes before they are released. Turn on Test versions in the bar's settings to get it." --prerelease

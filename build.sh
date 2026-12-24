@@ -1,8 +1,13 @@
 #!/bin/bash
-set -e; cd "$(dirname "$0")"; mkdir -p build; X=x86_64-w64-mingw32
-$X-windres -c 65001 res/app.rc -O coff -o build/res.o -Ires
-F="-std=c++20 -Os -municode -mwindows -static -s -D_WIN32_WINNT=0x0A00 -DNTDDI_VERSION=0x0A000007 -DUNICODE -D_UNICODE -ffunction-sections -fdata-sections -Wl,--gc-sections -Wall -Wno-unknown-pragmas -Wno-cast-function-type -Wno-misleading-indentation -Wno-missing-field-initializers"
-L="-lole32 -loleaut32 -luuid -lshlwapi -lshell32 -lgdi32 -ldwmapi -lwindowscodecs -lwinhttp -lbcrypt -lpowrprof -ladvapi32 -lversion -lcrypt32"
-$X-g++-posix $F src/main.cpp build/res.o -o build/Typt.exe $L
-[ "$1" = test ] && $X-g++-posix $F -DTYPT_TESTS src/main.cpp build/res.o -o build/tests.exe $L -Wno-unused-function || true
+# Builds build/Typt.exe, and with "test" also build/tests.exe.
+# Needs Rust with the target x86_64-pc-windows-gnu, and g++-mingw-w64-x86-64-posix.
+set -e
+cd "$(dirname "$0")"
+T=x86_64-pc-windows-gnu
+export CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc-posix
+export RUSTFLAGS="-C target-feature=+crt-static"
+mkdir -p build
+cargo build --release --target $T --bin Typt $([ "$1" = test ] && echo --bin tests)
+cp target/$T/release/Typt.exe build/
+if [ "$1" = test ]; then cp target/$T/release/tests.exe build/; fi
 ls -la build/*.exe
