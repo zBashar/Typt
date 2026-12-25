@@ -182,7 +182,7 @@ fn main() {
     check("files answer", pump(3000).starts_with("{\"type\":\"files\",\"seq\":7"));
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":6") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":7") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates

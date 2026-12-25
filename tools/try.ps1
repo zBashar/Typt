@@ -49,7 +49,8 @@ function Shot($n) {
 }
 function Middle {
   $h = Bar; $w = New-Object W+R; $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$w); [void][W]::GetWindowRgnBox($h, [ref]$r)
-  $shadow = [int](6 * [W]::GetDpiForWindow($h) / 96)
+  # the glass look has no hard shadow: then the cut-out part is the bar alone
+  $shadow = if ($script:glass) { 0 } else { [int](6 * [W]::GetDpiForWindow($h) / 96) }
   [pscustomobject]@{ x = $w.l + ($r.l + $r.r - $shadow) / 2; y = $w.t + ($r.t + $r.b - $shadow) / 2; height = $r.b - $r.t - $shadow }
 }
 
@@ -101,7 +102,10 @@ Start-Process notepad; Start-Sleep 5; Say 'A ' 500
 Hot
 Check 'the kept shortcut opens the bar' (Until 5 { Open })
 Start-Sleep 1
-$m = Middle; $sx = [W]::GetSystemMetrics(0) / 2; $sy = [W]::GetSystemMetrics(1) / 2
+$glass = $false; $m = Middle
+if ([Math]::Abs($m.x - [W]::GetSystemMetrics(0) / 2) -gt 2) { $glass = $true; $m = Middle }
+"Glass look: $glass"
+$sx = [W]::GetSystemMetrics(0) / 2; $sy = [W]::GetSystemMetrics(1) / 2
 "The bar's middle is $($m.x), $($m.y); the screen's is $sx, $sy; height $($m.height)"
 Check 'it opens in the middle of the screen' ([Math]::Abs($m.x - $sx) -le 2 -and [Math]::Abs($m.y - $sy) -le 80 -and $m.height -gt 30)
 Shot open
@@ -129,7 +133,10 @@ Say '{END}' 300
 Hot; Say 'photo day' 2500; Shot search
 Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
 if (-not (Open)) { Hot }
-Ctl 0xBC; Start-Sleep 1; Shot settings; Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
+Ctl 0xBC; Start-Sleep 1; Shot settings
+# the glass setting: one Enter makes it clear glass, two more bring frosted back by way of off
+Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1200; Shot clear; Say '{ENTER}' 1200; Shot plain; Say '{ENTER}' 1200
+Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
 Check 'closed at the end' (-not (Open))
 
 $p = Get-Process -Id $mine

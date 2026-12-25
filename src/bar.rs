@@ -10,7 +10,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -58,7 +58,8 @@ static CLIP_TRIES: AtomicU32 = AtomicU32::new(0);
 pub static DPI: AtomicU32 = AtomicU32::new(96);
 /// Where the bar sits in its window, in real pixels: top, height, width, shadow. The window is always as big as the bar
 /// can get, so results never resize the page.
-pub static BOX: [AtomicI32; 4] = [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)];
+pub static BOX: [AtomicI32; 5] = [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)];
+static FROST: AtomicI32 = AtomicI32::new(0); // the glass look: 0 none, 1 frosted, 2 clear
 
 thread_local! {
     static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment>> = const { RefCell::new(None) };
@@ -137,7 +138,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":6,\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":7,\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -168,13 +169,13 @@ pub fn px(v: f64) -> i32 {
     (v * DPI.load(Relaxed) as f64 / 96.0 + 0.5) as i32
 }
 
-fn set_box(b: [i32; 4]) {
+fn set_box(b: [i32; 5]) {
     for (to, v) in BOX.iter().zip(b) {
         to.store(v, Relaxed);
     }
 }
-fn the_box() -> [i32; 4] {
-    [BOX[0].load(Relaxed), BOX[1].load(Relaxed), BOX[2].load(Relaxed), BOX[3].load(Relaxed)]
+fn the_box() -> [i32; 5] {
+    [BOX[0].load(Relaxed), BOX[1].load(Relaxed), BOX[2].load(Relaxed), BOX[3].load(Relaxed), BOX[4].load(Relaxed)]
 }
 
 /// Only the bar and its hard shadow are cut out of the window; clicks beside them reach whatever is behind.
@@ -184,7 +185,12 @@ fn shape() {
             SetWindowRgn(bar(), Some(CreateRectRgn(0, 0, 0, 0)), true);
             return;
         }
-        let [top, height, width, shadow] = the_box();
+        let [top, height, width, shadow, round] = the_box();
+        // glass: round corners and no hard shadow, because what is cut out is also what blurs the desktop
+        if round > 0 {
+            SetWindowRgn(bar(), Some(CreateRoundRectRgn(0, top, width + 1, top + height + 1, round * 2, round * 2)), true);
+            return;
+        }
         let (a, b) = (CreateRectRgn(0, top, width, top + height), CreateRectRgn(shadow, top + shadow, width + shadow, top + height + shadow));
         CombineRgn(Some(a), Some(a), Some(b), RGN_OR);
         _ = DeleteObject(b.into());
@@ -194,7 +200,8 @@ fn shape() {
 
 /// The closed bar, in the middle of a window with this much room.
 pub fn rest(room: i32) {
-    set_box([(room - px(58.)) / 2, px(58.), px(640.), px(6.)]);
+    let glass = FROST.load(Relaxed) > 0;
+    set_box([(room - px(58.)) / 2, px(58.), px(640.), if glass { 0 } else { px(6.) }, if glass { px(14.) } else { 0 }]);
 }
 
 /// The middle of the closed bar and of the open one is the middle of the screen. The taskbar takes room at one end only,
@@ -228,6 +235,48 @@ fn glass() {
             FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
             ReleaseDC(Some(bar()), dc);
         }
+    }
+}
+
+/// The desktop behind the bar, blurred, with a little of the theme's colour over it. Windows shows that colour alone
+/// where transparency is switched off. True when Windows took it.
+fn frost() -> bool {
+    #[repr(C)]
+    struct Accent {
+        state: i32,
+        flags: i32,
+        colour: u32,
+        animation: i32,
+    }
+    #[repr(C)]
+    struct Attribute {
+        which: i32,
+        data: *const c_void,
+        size: usize,
+    }
+    type Set = unsafe extern "system" fn(HWND, *const Attribute) -> BOOL;
+    let level = FROST.load(Relaxed);
+    // alpha, blue, green, red
+    let colour = match (DARK.load(Relaxed), level) {
+        (true, 2) => 0x33141211,
+        (true, _) => 0x80141211,
+        (false, 2) => 0x40F0F4F4,
+        (false, _) => 0x8CF0F4F4,
+    };
+    unsafe {
+        let Ok(user) = GetModuleHandleW(w!("user32.dll")) else { return false };
+        let Some(set) = GetProcAddress(user, s!("SetWindowCompositionAttribute")) else { return false };
+        let set = std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(set);
+        let try_state = |state: i32| {
+            let accent = Accent { state, flags: 2, colour, animation: 0 };
+            set(bar(), &Attribute { which: 19, data: &accent as *const _ as *const c_void, size: size_of::<Accent>() }).as_bool()
+        };
+        if level == 0 {
+            try_state(0);
+            return false;
+        }
+        // acrylic, or the plain blur of Windows before 2018
+        try_state(4) || try_state(3)
     }
 }
 
@@ -531,10 +580,10 @@ pub fn message(text: &str) {
             BUSY.store(false, Relaxed);
             FILE_WORK.add(files::send_kept, false);
         }
-        // top, height, width and shadow, in real pixels
+        // top, height, width, shadow and how round the corners are, in real pixels
         "box" => {
-            let v = [int(1) as i32, int(2) as i32, int(3) as i32, int(4) as i32];
-            if v[0] < 0 || v[1] < 40 || v[1] > 8000 || v[2] < 40 || v[2] > 8000 || v[3] < 0 || v[3] > 100 {
+            let v = [int(1) as i32, int(2) as i32, int(3) as i32, int(4) as i32, int(5) as i32];
+            if v[0] < 0 || v[1] < 4 || v[1] > 8000 || v[2] < 40 || v[2] > 8000 || v[3] < 0 || v[3] > 100 || v[4] < 0 || v[4] > 100 {
                 return;
             }
             glass();
@@ -550,7 +599,7 @@ pub fn message(text: &str) {
         "size" => {
             let height = int(1);
             if height > 40 && height < 2000 {
-                set_box([0, px(height as f64), px(640.), px(6.)]);
+                set_box([0, px(height as f64), px(640.), px(6.), 0]);
                 if shown() {
                     shape();
                 }
@@ -627,8 +676,18 @@ pub fn message(text: &str) {
             hide_bar();
             open_outside(&arg(1));
         }
+        // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
+        "glass" => {
+            FROST.store((int(1) as i32).clamp(0, 2), Relaxed);
+            let on = frost();
+            if !on {
+                FROST.store(0, Relaxed);
+            }
+            to_page(format!("{{\"type\":\"glass\",\"on\":{on}}}"));
+        }
         "theme" => {
             DARK.store(arg(1) == "dark", Relaxed);
+            frost();
             for tool in tool_windows() {
                 dark_title(tool);
             }
