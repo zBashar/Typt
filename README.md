@@ -101,4 +101,4 @@ This is the Windows program. The page it shows is part of the Kashkool site and 
 
 ## Donate
 
-Typt is free and open source. If it helps you, you can [support it on GitHub Sponsors](https://github.com/sponsors/zBashar).
+Typt is free. If it helps you, you can [support it on GitHub Sponsors](https://github.com/sponsors/zBashar).
