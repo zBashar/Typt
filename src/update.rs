@@ -62,7 +62,18 @@ pub fn fetch(path: &str, most: usize) -> Option<Vec<u8>> {
 pub fn sha256(data: &[u8]) -> String {
     let mut hash = [0u8; 32];
     if unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) }.is_err() {
-        return String::new();
+        // Windows 10 before autumn 2018 wants the long way round
+        let mut way = BCRYPT_ALG_HANDLE::default();
+        unsafe {
+            if BCryptOpenAlgorithmProvider(&mut way, BCRYPT_SHA256_ALGORITHM, None, BCRYPT_OPEN_ALGORITHM_PROVIDER_FLAGS(0)).is_err() {
+                return String::new();
+            }
+            let done = BCryptHash(way, None, data, &mut hash).is_ok();
+            _ = BCryptCloseAlgorithmProvider(way, 0);
+            if !done {
+                return String::new();
+            }
+        }
     }
     hash.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -176,6 +187,10 @@ pub fn check(asked: bool) {
     // Only the tests of the installer set this, so that nothing changes under them.
     if !asked && std::env::var("TYPT_QUIET").is_ok() {
         return;
+    }
+    // one already waits for the restart: fetching it again could only fail
+    if READY.load(Ordering::Relaxed) {
+        return state("ready", "");
     }
     if installed() {
         return check_installed(asked);

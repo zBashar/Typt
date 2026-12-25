@@ -35,7 +35,8 @@ pub fn tell(message: u32, w: usize, l: isize) {
 
 /// JSON for the page, from any thread. The window hands it on when the page is ready.
 pub fn to_page(json: String) {
-    let raw = Box::into_raw(Box::new(json));
+    // made ready for the page here, on whichever thread asks, so a long answer never holds the bar's own thread up
+    let raw = Box::into_raw(Box::new(h(&json)));
     unsafe {
         if PostMessageW(Some(bar()), WM_PAGE, WPARAM(0), LPARAM(raw as isize)).is_err() {
             drop(Box::from_raw(raw));
@@ -126,6 +127,10 @@ pub fn starts_any_case(text: &str, start: &str) -> bool {
 }
 
 pub fn holds_any_case(text: &str, part: &str) -> bool {
+    // the usual case, plain letters to look for, needs no copy of the text
+    if part.is_ascii() {
+        return part.is_empty() || text.as_bytes().windows(part.len()).any(|w| w.eq_ignore_ascii_case(part.as_bytes()));
+    }
     text.to_lowercase().contains(&part.to_lowercase())
 }
 
@@ -141,7 +146,9 @@ pub fn read_all(path: &str, most: u64) -> Option<Vec<u8>> {
 /// All of it or none: a power cut leaves the old file.
 pub fn write_all(path: &str, data: &[u8]) -> bool {
     let fresh = format!("{path}.new");
-    if std::fs::write(&fresh, data).is_ok() && std::fs::rename(&fresh, path).is_ok() {
+    // on the disk before it takes the old file's name, or a power cut could leave the name with nothing in it
+    let whole = std::fs::File::create(&fresh).and_then(|mut f| std::io::Write::write_all(&mut f, data).and_then(|_| f.sync_all())).is_ok();
+    if whole && std::fs::rename(&fresh, path).is_ok() {
         return true;
     }
     _ = std::fs::remove_file(&fresh);

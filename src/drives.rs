@@ -419,7 +419,11 @@ impl DriveList {
         let mut key = Self::key(path);
         self.extra.remove(&key);
         key.push('\\');
-        self.extra.retain(|k, _| !k.starts_with(&key));
+        // only the neighbours in the list can be below it
+        let below: Vec<String> = self.extra.range(key.clone()..).take_while(|(k, _)| k.starts_with(&key)).map(|(k, _)| k.clone()).collect();
+        for k in below {
+            self.extra.remove(&k);
+        }
     }
     pub fn add(&mut self, e: Extra) {
         if self.lookup(&e.path) == 0 {
@@ -660,6 +664,7 @@ fn roots() -> Vec<String> {
 }
 
 fn ask_scan() {
+    let _held = SCAN_WAIT.0.lock().unwrap(); // or the scan thread could miss it between looking and sleeping
     SCAN_NOW.store(true, Ordering::Relaxed);
     SCAN_WAIT.1.notify_all();
 }

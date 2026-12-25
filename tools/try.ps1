@@ -54,6 +54,12 @@ function Middle {
   [pscustomobject]@{ x = $w.l + ($r.l + $r.r - $shadow) / 2; y = $w.t + ($r.t + $r.b - $shadow) / 2; height = $r.b - $r.t - $shadow }
 }
 
+# Windows Server has see-through surfaces switched off; a person's Windows has them on, and the glass look needs them
+$look = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+"Transparency before: $((Get-ItemProperty $look -ErrorAction SilentlyContinue).EnableTransparency)"
+New-Item $look -Force | Out-Null; Set-ItemProperty $look EnableTransparency 1 -Type DWord
+Add-Type -Namespace N -Name S -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);'
+$r = [IntPtr]::Zero; [void][N.S]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$r)
 $new = (Resolve-Path build\Typt.exe).Path
 $local = $env:LOCALAPPDATA
 $home2 = "$env:TEMP\typt try"; Remove-Item $home2 -Recurse -Force -ErrorAction SilentlyContinue; mkdir $home2 | Out-Null

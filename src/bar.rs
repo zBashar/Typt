@@ -74,6 +74,14 @@ thread_local! {
 fn controller() -> Option<ICoreWebView2Controller> {
     CONTROLLER.with(|c| c.borrow().clone())
 }
+/// The web engine's objects are left as they are when the program ends. Handing them back while Windows is already
+/// taking the program apart can hang, and a copy that hangs keeps the next one from starting.
+fn let_go() {
+    WEB.with(|w| std::mem::forget(w.borrow_mut().take()));
+    CONTROLLER.with(|w| std::mem::forget(w.borrow_mut().take()));
+    ENVIRONMENT.with(|w| std::mem::forget(w.borrow_mut().take()));
+}
+
 fn web() -> Option<ICoreWebView2> {
     WEB.with(|w| w.borrow().clone())
 }
@@ -424,6 +432,7 @@ pub fn show_bar(view: &str) {
         }
         SHOWN.store(true, Relaxed);
         _ = ShowWindow(bar(), SW_SHOW);
+        shape(); // once more now that it shows: the pane of glass only comes with a bar that is there
         watch_mouse(true);
         IN_FRONT.store(to_front(), Relaxed);
         timer(T_FRONT, 300);
@@ -587,6 +596,7 @@ fn restart(quiet: bool) {
     let me = own_path().strip_suffix(".old").unwrap_or(own_path());
     tray(NIM_DELETE, None);
     if open(me, if quiet { "restarted hidden" } else { "restarted" }, SW_SHOWNORMAL) {
+        let_go();
         std::process::exit(0);
     }
     tray(NIM_ADD, None); // the new copy did not start: carry on as this one
@@ -1021,11 +1031,10 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             }
             WM_SETFOCUS => focus_page(),
             WM_PAGE => {
-                let json = Box::from_raw(l.0 as *mut String);
+                let json = Box::from_raw(l.0 as *mut HSTRING);
                 if READY.load(Relaxed)
                     && let Some(web) = web()
                 {
-                    let json = h(&json);
                     _ = web.PostWebMessageAsJson(PCWSTR(json.as_ptr()));
                 }
             }
@@ -1075,6 +1084,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
                 if let Some(c) = controller() {
                     _ = c.Close();
                 }
+                let_go();
                 PostQuitMessage(0);
             }
             _ => return DefWindowProcW(window, message, w, l),

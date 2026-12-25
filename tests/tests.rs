@@ -28,7 +28,7 @@ fn check(name: &str, ok: bool) {
 unsafe extern "system" fn test_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match message {
-            WM_PAGE => *LAST_PAGE.lock().unwrap() = *Box::from_raw(l.0 as *mut String),
+            WM_PAGE => *LAST_PAGE.lock().unwrap() = Box::from_raw(l.0 as *mut HSTRING).to_string(),
             WM_HOTKEY => *LAST_PAGE.lock().unwrap() = "hot".into(),
             _ => return DefWindowProcW(window, message, w, l),
         }

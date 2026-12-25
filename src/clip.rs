@@ -162,6 +162,9 @@ pub fn looks_secret(text: &str) -> bool {
 
 /// From the clipboard thread, or when closing.
 pub fn save() {
+    // one at a time: closing the program and the clipboard thread can both get here
+    static SAVING: Mutex<()> = Mutex::new(());
+    let _one = SAVING.lock().unwrap();
     let mut out = String::from("1\n");
     {
         let history = history();
@@ -173,8 +176,8 @@ pub fn save() {
         }
     }
     let locked = locked(out.as_bytes(), true);
-    if !locked.is_empty() {
-        write_all(&format!("{}\\list.bin", folder()), &locked);
+    if locked.is_empty() || !write_all(&format!("{}\\list.bin", folder()), &locked) {
+        DIRTY.store(true, Ordering::Relaxed); // not on the disk yet: next time
     }
 }
 
@@ -213,7 +216,7 @@ fn trim(history: &mut History) {
     let (mut pictures, mut letters, old) = (0, 0, now_ms().saturating_sub(30 * 86_400_000));
     let mut i = 0;
     history.clips.retain(|c| {
-        letters += c.text.encode_utf16().count();
+        letters += c.text.len() / 2; // near enough, and free
         if c.kind == 'i' {
             pictures += 1;
         }
@@ -291,6 +294,9 @@ pub fn add_picture(data: Vec<u8>, png: bool) {
         return;
     }
     let mut c = Clip { kind: 'i', text: format!("{x} × {y}"), mark: update::sha256(&data), ..Default::default() };
+    if c.mark.is_empty() {
+        return; // without its fingerprint it could be taken for another item
+    }
     {
         let mut history = history();
         if let Some(o) = history.clips.iter().rev().find(|o| o.mark == c.mark) {
