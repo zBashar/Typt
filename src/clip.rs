@@ -193,9 +193,16 @@ pub fn load() {
         return;
     }
     history.loaded = true;
-    let Some(kept) = read_all(&format!("{}\\list.bin", folder()), 256 << 20).filter(|k| !k.is_empty()) else { return };
+    let list = format!("{}\\list.bin", folder());
+    let Some(kept) = read_all(&list, 256 << 20).filter(|k| !k.is_empty()) else {
+        if !std::path::Path::new(&list).exists() {
+            sweep(&history); // no list at all: pictures of a history that is gone
+        }
+        return;
+    };
     let d = locked(&kept, false);
     let Some(mut at) = d.iter().position(|&b| b == b'\n').map(|p| p + 1) else { return };
+    let mut whole = at >= d.len();
     while at < d.len() && history.clips.len() < MOST {
         let Some(end) = d[at..].iter().position(|&b| b == b'\n').map(|p| at + p) else { break };
         let line = String::from_utf8_lossy(&d[at..end]);
@@ -208,6 +215,23 @@ pub fn load() {
         history.clips.push(Clip { id, kind, time, mark, text: String::from_utf8_lossy(&d[end + 1..end + 1 + length]).into_owned() });
         history.next = history.next.max(id + 1);
         at = end + 1 + length + 1;
+        whole = at >= d.len() || history.clips.len() >= MOST;
+    }
+    if whole {
+        sweep(&history);
+    }
+}
+
+/// Removes picture files that no copied thing points to any more. Only called when the list was read to its end, so
+/// that a list that could not be read for a moment never costs its pictures.
+fn sweep(history: &History) {
+    let Ok(files) = std::fs::read_dir(folder()) else { return };
+    for file in files.flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_suffix(".bin").and_then(|n| n.parse::<u64>().ok()) else { continue };
+        if !history.clips.iter().any(|c| c.id == id) {
+            _ = std::fs::remove_file(file.path());
+        }
     }
 }
 

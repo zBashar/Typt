@@ -1245,5 +1245,7 @@ pub fn run() {
             _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        // an update that is moving its file into place right now finishes first
+        std::mem::forget(update::SWAP.lock());
     }
 }

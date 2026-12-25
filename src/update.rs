@@ -17,6 +17,9 @@ pub const RELEASES: &str = "/zBashar/Typt/releases";
 
 /// A new program is in place and waits for a restart.
 pub static READY: AtomicBool = AtomicBool::new(false);
+/// Held while the old file steps aside and the new one takes its place. Leaving takes it first, so that the program
+/// never ends in the moment when no file has its name.
+pub static SWAP: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 struct Net(*mut std::ffi::c_void);
 impl Net {
@@ -235,6 +238,7 @@ pub fn replace_self(program: &[u8]) -> bool {
     let (fresh, old) = (format!("{me}.new"), format!("{me}.old"));
     let whole = std::fs::File::create(&fresh).and_then(|mut f| std::io::Write::write_all(&mut f, program).and_then(|_| f.sync_all())).is_ok();
     _ = std::fs::remove_file(&old); // a running program can be renamed but not overwritten
+    let _held = SWAP.lock();
     if whole && std::fs::rename(me, &old).is_ok() {
         if std::fs::rename(&fresh, me).is_ok() {
             return true;

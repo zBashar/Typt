@@ -354,8 +354,12 @@ fn main() {
         // the history a C++ Typt left behind opens in this one: same file, same lock
         let old = format!("1\n7 t {0} - 11\nfrom before\n9 f {0} - 8\nC:\\a.txt\n", now_ms());
         _ = std::fs::write(format!("{}\\clipboard\\list.bin", settings::folder()), clip::locked(old.as_bytes(), true));
+        // a picture nothing points to any more, and one that looks like it but is not ours to judge
+        _ = std::fs::write(clip::picture_file(424242), b"left behind");
+        _ = std::fs::write(format!("{}\\clipboard\\notes.bin", settings::folder()), b"other");
         clip::HISTORY.lock().unwrap().loaded = false;
         clip::load();
+        check("a picture of a history that is gone is cleared away", !is_file(&clip::picture_file(424242)) && is_file(&format!("{}\\clipboard\\notes.bin", settings::folder())));
         let c = clips();
         check("the history of the C++ version is kept", c.len() == 2 && c[0].id == 7 && c[0].text == "from before" && c[1].kind == 'f' && c[1].text == "C:\\a.txt");
         clip::forget(0);
