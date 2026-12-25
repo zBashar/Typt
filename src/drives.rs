@@ -787,15 +787,17 @@ fn rescan() {
             watch(root.clone());
         }
     }
-    // later ones stay out of everybody's way
-    unsafe { _ = SetThreadPriority(GetCurrentThread(), if first { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_MODE_BACKGROUND_BEGIN }) }
     let fresh = format!("{file}.new");
     // the first time, people's own files can be found well before the programs are in the list
     for quick in [true, false] {
         if quick && !first {
             continue;
         }
+        // later ones stay out of everybody's way. Only the reading: the list is swapped at normal speed, because a
+        // search waits for that moment
+        unsafe { _ = SetThreadPriority(GetCurrentThread(), if first { THREAD_PRIORITY_BELOW_NORMAL } else { THREAD_MODE_BACKGROUND_BEGIN }) }
         let made = DriveList::scan(&roots, &fresh, &FIND_ON, quick);
+        unsafe { _ = SetThreadPriority(GetCurrentThread(), if first { THREAD_PRIORITY_NORMAL } else { THREAD_MODE_BACKGROUND_END }) }
         let late = {
             let mut drives = DRIVES.lock().unwrap();
             if made != 0 && FIND_ON.load(Ordering::Relaxed) {
@@ -819,7 +821,6 @@ fn rescan() {
         }
         tell(WM_LISTED, 1, 1);
     }
-    unsafe { _ = SetThreadPriority(GetCurrentThread(), if first { THREAD_PRIORITY_NORMAL } else { THREAD_MODE_BACKGROUND_END }) }
 }
 
 /// Turns our own search on or off. Off also removes the list from the disk.
