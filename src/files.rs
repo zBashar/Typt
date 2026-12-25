@@ -152,10 +152,10 @@ pub fn send_kept() {
     if known().opened.is_empty()
         && let Some(saved) = read_all(&opened_file(), 1 << 20)
     {
-        let still: Vec<String> = String::from_utf8_lossy(&saved).lines().filter(|p| p.len() > 3 && p.as_bytes()[1] == b':' && there(&long(p))).map(String::from).collect();
+        let still: Vec<String> = String::from_utf8_lossy(&saved).lines().filter(|p| p.len() > 3 && p.as_bytes()[1] == b':' && p.is_char_boundary(3) && (!there(&p[..3]) || there(&long(p)))).map(String::from).collect(); // a drive that is unplugged today keeps its files
         known().opened.extend(still);
     }
-    let read = |name: &str| read_all(&keep_file(name), 4 << 20).map_or(String::new(), |d| String::from_utf8_lossy(&d).into_owned());
+    let read = |name: &str| read_all(&keep_file(name), 8 << 20).map_or(String::new(), |d| String::from_utf8_lossy(&d).into_owned());
     let list = known().opened.iter().map(|p| json(p)).collect::<Vec<_>>().join(",");
     to_page(format!("{{\"type\":\"kept\",\"learn\":{},\"texts\":{},\"mine\":[{list}]}}", json(&read("learn")), json(&read("texts"))));
 }
