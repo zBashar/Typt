@@ -1228,7 +1228,8 @@ pub fn run() {
         }
         clip::load();
         _ = std::fs::remove_file(format!("{}\\clients.txt", settings::folder())); // from the test versions that had client folders
-        drives::switch(settings::get().find, settings::folder());
+        // the list of every drive is read on a thread of its own: a big one takes a moment, and the first bar should not wait for it
+        std::thread::spawn(|| drives::switch(settings::get().find, settings::folder()));
         _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(window);
         tray(NIM_ADD, None);
         if !hot(true) {
