@@ -70,24 +70,25 @@ $picture = New-Object Drawing.Bitmap 1600, 900; [Drawing.Graphics]::FromImage($p
 mkdir "$local\Kashkool" -Force | Out-Null
 "[bar]`r`nearly=1`r`nupdates=0`r`nmod=3`r`nkey=32`r`n" | Out-File "$local\Kashkool\settings.ini" -Encoding ascii
 $data = "$local\Typt"
-try { Invoke-WebRequest 'https://github.com/zBashar/Typt/releases/download/test/Typt.exe' -OutFile "$home2\Typt.exe" } catch { "no C++ version: $_" }
+# The last C++ version anyone can still download is the public 1.0.2. It has no history and no list of drives yet.
+try { Invoke-WebRequest 'https://github.com/zBashar/Typt/releases/download/v1.0.2/Typt.exe' -OutFile "$home2\Typt.exe" } catch { "no C++ version: $_" }
 $before = (Get-Item "$home2\Typt.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
 "The version before: $before"
 if ($before -and $before -notlike '1.1*') {
   Start-Process "$home2\Typt.exe" -ArgumentList 'hidden'
   Check 'the C++ version starts' (Until 60 { (Bar) -ne [IntPtr]::Zero })
   $old = Owner
-  [void](Until 280 { Test-Path "$data\drives.bin" }); Start-Sleep 8
-  Set-Clipboard 'Hello from the history'; Start-Sleep 2
-  Set-Clipboard 'copied in the old version'; Start-Sleep 4
-  Check 'the C++ version kept its history' (Test-Path "$data\clipboard\list.bin")
-  "drives.bin of the C++ version: $([int]((Get-Item "$data\drives.bin" -ErrorAction SilentlyContinue).Length / 1kb)) KB"
+  Start-Sleep 12
+  "Its files: $((Get-ChildItem "$local\Kashkool", $data -ErrorAction SilentlyContinue).Name -join ', ')"
 
   # 2  what its updater does: the running file steps aside, the new one takes its name and starts as "restarted"
   Rename-Item "$home2\Typt.exe" 'Typt.exe.old'
   Copy-Item $new "$home2\Typt.exe"
   Stop-Process -Id $old -Force; Start-Sleep 1
   Start-Process "$home2\Typt.exe" -ArgumentList 'restarted', 'hidden'
+  [void](Until 280 { Test-Path "$data\drives.bin" })
+  Set-Clipboard 'Hello from the history'; Start-Sleep 2
+  Set-Clipboard 'copied second'; Start-Sleep 2
 } else {
   "The test release is already the Rust one, or could not be fetched: starting fresh."
   Copy-Item $new "$home2\Typt.exe"
@@ -124,7 +125,7 @@ Check 'a click outside closes it' (Until 3 { -not (Open) })
 Start-Process notepad; Start-Sleep 4; Say 'B ' 500
 Hot; Say 'clipboard' 1500; Say '{ENTER}' 1500; Shot history; Say 'hello' 1200; Say '{ENTER}' 1500
 $got = Copied
-Check "pasted from the history of the version before: [$got]" ($got -like '*Hello from the history*')
+Check "pasted from the history: [$got]" ($got -like '*Hello from the history*')
 Say '{END}' 300
 
 Hot; Say 'new text' 1500; Say '{ENTER}' 1000; Say 'tnx' 300; Say '{ENTER}' 300; Say 'Thank you' 300; Ctl 0x0D; Start-Sleep 1
@@ -136,7 +137,12 @@ Check "a text shortcut writes its text: [$got]" ($got -like '*Thank you*')
 Check 'the text shortcut is saved' ((Get-Content "$data\texts.json" -Raw -ErrorAction SilentlyContinue) -like '*Thank you*')
 Say '{END}' 300
 
-Hot; Say 'photo day' 2500; Shot search
+Hot; Say 'photo day' 2500; Shot search; Say '{ESC}' 500
+# an open window is found by its title, and Enter goes to it
+if (-not (Open)) { Hot }
+Say 'untitled' 2000; Shot windows; Say '{ESC}' 500
+if (-not (Open)) { Hot }
+Say 'photo day' 2000
 Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
 if (-not (Open)) { Hot }
 Ctl 0xBC; Start-Sleep 1; Shot settings

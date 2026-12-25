@@ -182,7 +182,7 @@ fn main() {
     check("files answer", pump(3000).starts_with("{\"type\":\"files\",\"seq\":7"));
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":7") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":8") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates
@@ -360,6 +360,22 @@ fn main() {
         check("the history of the C++ version is kept", c.len() == 2 && c[0].id == 7 && c[0].text == "from before" && c[1].kind == 'f' && c[1].text == "C:\\a.txt");
         clip::forget(0);
         clip::save();
+    }
+
+    // the open windows
+    {
+        let open = wins::list();
+        let mine = unsafe { windows::Win32::System::Threading::GetCurrentProcessId() };
+        let ours = open.iter().any(|w| {
+            let mut p = 0u32;
+            unsafe { GetWindowThreadProcessId(HWND(w.0 as *mut _), Some(&mut p)) };
+            p == mine
+        });
+        check("open windows: none of our own, each with a title", !ours && open.iter().all(|w| !w.1.is_empty()));
+        check("a window the list does not have is left alone", !wins::switch(12345) && !wins::close(12345));
+        wins::send(7);
+        let said = pump(500);
+        check("the list of open windows reaches the page", said.contains("\"type\":\"wins\"") && said.contains("\"seq\":7"));
     }
 
     // pictures beside the original

@@ -37,6 +37,7 @@ const T_FRONT: usize = 7;
 const T_CLIP: usize = 8;
 const T_CLIPSAVE: usize = 9;
 const T_PASTE: usize = 10;
+const T_WINS: usize = 11;
 const M_OPEN: usize = 1;
 const M_SETTINGS: usize = 2;
 const M_QUIT: usize = 3;
@@ -149,7 +150,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":7,\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":8,\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -665,6 +666,17 @@ pub fn message(text: &str) {
                 open(&format!("shell:AppsFolder\\{}", arg(1)), "", SW_SHOWNORMAL);
             }
         }
+        // the open windows, to switch to one or close it
+        "wins" => crate::wins::send(int(1)),
+        "win" => {
+            hide_bar();
+            unsafe { _ = AllowSetForegroundWindow(ASFW_ANY) }
+            crate::wins::switch(int(1) as isize);
+        }
+        "winclose" => {
+            crate::wins::close(int(1) as isize);
+            timer(T_WINS, 350);
+        }
         "icon" => {
             let id = arg(1);
             let is_app = app(&id);
@@ -1109,6 +1121,7 @@ fn on_timer(which: usize) {
         T_CLIP => on_copy(),
         T_CLIPSAVE => CLIP_WORK.add(clip::save, false),
         T_PASTE => clip::paste_now(),
+        T_WINS => crate::wins::send(0),
         T_SNIPT => snipt::run(&SNIPT_ORDER.take()),
         T_RESTART => {
             if idle() {

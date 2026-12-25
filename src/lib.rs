@@ -16,6 +16,7 @@ pub mod snipt;
 pub mod update;
 pub mod web;
 pub mod webview;
+pub mod wins;
 
 pub const NAME: &str = "Typt";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
