@@ -22,6 +22,9 @@ use windows::core::*;
 // Only names that nobody sees keep the old word, so that an old copy and a new one never run side by side.
 const CLASS: PCWSTR = w!("KashkoolBar");
 const TOOL_CLASS: PCWSTR = w!("KashkoolTool");
+const BACK_CLASS: PCWSTR = w!("TyptGlass");
+static BACK: AtomicIsize = AtomicIsize::new(0); // the pane of glass behind the bar: a window of its own, because Windows blurs whole windows only
+static ROUND: AtomicBool = AtomicBool::new(false); // Windows rounds that pane's corners (11 and later)
 const ONE: PCWSTR = w!("Kashkool.OneInstance");
 
 const T_SUSPEND: usize = 1;
@@ -183,14 +186,17 @@ fn shape() {
     unsafe {
         if VEILED.load(Relaxed) {
             SetWindowRgn(bar(), Some(CreateRectRgn(0, 0, 0, 0)), true);
+            pane(None);
             return;
         }
-        let [top, height, width, shadow, round] = the_box();
-        // glass: round corners and no hard shadow, because what is cut out is also what blurs the desktop
-        if round > 0 {
-            SetWindowRgn(bar(), Some(CreateRoundRectRgn(0, top, width + 1, top + height + 1, round * 2, round * 2)), true);
+        let [top, height, width, shadow, _] = the_box();
+        // glass: no hard shadow, and the pane of glass sits exactly behind what is cut out
+        if FROST.load(Relaxed) > 0 {
+            SetWindowRgn(bar(), Some(CreateRectRgn(0, top, width, top + height)), true);
+            pane(Some((top, height, width)));
             return;
         }
+        pane(None);
         let (a, b) = (CreateRectRgn(0, top, width, top + height), CreateRectRgn(shadow, top + shadow, width + shadow, top + height + shadow));
         CombineRgn(Some(a), Some(a), Some(b), RGN_OR);
         _ = DeleteObject(b.into());
@@ -200,8 +206,7 @@ fn shape() {
 
 /// The closed bar, in the middle of a window with this much room.
 pub fn rest(room: i32) {
-    let glass = FROST.load(Relaxed) > 0;
-    set_box([(room - px(58.)) / 2, px(58.), px(640.), if glass { 0 } else { px(6.) }, if glass { px(14.) } else { 0 }]);
+    set_box([(room - px(58.)) / 2, px(58.), px(640.), if FROST.load(Relaxed) > 0 { 0 } else { px(6.) }, 0]);
 }
 
 /// The middle of the closed bar and of the open one is the middle of the screen. The taskbar takes room at one end only,
@@ -240,6 +245,33 @@ fn glass() {
 
 /// The desktop behind the bar, blurred, with a little of the theme's colour over it. Windows shows that colour alone
 /// where transparency is switched off. True when Windows took it.
+/// Puts the pane of glass behind this part of the bar's window, or takes it away.
+fn pane(at: Option<(i32, i32, i32)>) {
+    let back = HWND(BACK.load(Relaxed) as *mut _);
+    if back.is_invalid() {
+        return;
+    }
+    unsafe {
+        match at {
+            Some((top, height, width)) if shown() => {
+                let mut r = RECT::default();
+                _ = GetWindowRect(bar(), &mut r);
+                _ = SetWindowPos(back, Some(bar()), r.left, r.top + top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
+            }
+            _ => _ = ShowWindow(back, SW_HIDE),
+        }
+    }
+}
+
+unsafe extern "system" fn back_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        // never the keyboard, never the mouse: what is pressed belongs to the bar in front
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        _ => unsafe { DefWindowProcW(window, message, w, l) },
+    }
+}
+
 fn frost() -> bool {
     #[repr(C)]
     struct Accent {
@@ -267,12 +299,17 @@ fn frost() -> bool {
         let Ok(user) = GetModuleHandleW(w!("user32.dll")) else { return false };
         let Some(set) = GetProcAddress(user, s!("SetWindowCompositionAttribute")) else { return false };
         let set = std::mem::transmute::<unsafe extern "system" fn() -> isize, Set>(set);
+        let back = HWND(BACK.load(Relaxed) as *mut _);
+        if back.is_invalid() {
+            return false;
+        }
         let try_state = |state: i32| {
             let accent = Accent { state, flags: 2, colour, animation: 0 };
-            set(bar(), &Attribute { which: 19, data: &accent as *const _ as *const c_void, size: size_of::<Accent>() }).as_bool()
+            set(back, &Attribute { which: 19, data: &accent as *const _ as *const c_void, size: size_of::<Accent>() }).as_bool()
         };
         if level == 0 {
             try_state(0);
+            pane(None);
             return false;
         }
         // acrylic, or the plain blur of Windows before 2018
@@ -344,6 +381,7 @@ pub fn hide_bar() {
     no_timer(T_FRONT);
     no_timer(T_UNVEIL);
     unsafe { _ = ShowWindow(bar(), SW_HIDE) }
+    pane(None);
     to_page("{\"type\":\"hid\"}".into());
     HIDDEN_AT.store(ticks(), Relaxed);
     timer(T_SUSPEND, 1500);
@@ -683,7 +721,10 @@ pub fn message(text: &str) {
             if !on {
                 FROST.store(0, Relaxed);
             }
-            to_page(format!("{{\"type\":\"glass\",\"on\":{on}}}"));
+            to_page(format!("{{\"type\":\"glass\",\"on\":{on},\"round\":{}}}", ROUND.load(Relaxed)));
+            if shown() {
+                shape();
+            }
         }
         "theme" => {
             DARK.store(arg(1) == "dark", Relaxed);
@@ -1148,6 +1189,17 @@ pub fn run() {
         RegisterClassExW(&class);
         let Ok(window) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, CLASS, w!("Typt"), WS_POPUP | WS_CLIPCHILDREN, 0, 0, 647, 640, None, None, Some(instance), None) else { return };
         set_bar(window);
+        class.lpfnWndProc = Some(back_proc);
+        class.lpszClassName = BACK_CLASS;
+        class.hbrBackground = HBRUSH(GetStockObject(BLACK_BRUSH).0); // black counts as nothing: only the blur shows
+        RegisterClassExW(&class);
+        if let Ok(back) = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, BACK_CLASS, w!(""), WS_POPUP, 0, 0, 10, 10, None, None, Some(instance), None) {
+            BACK.store(back.0 as isize, Relaxed);
+            // round corners where Windows has them, and no line of its own around them: the page draws that
+            let (round, none) = (2i32, 0xFFFFFFFEu32);
+            ROUND.store(DwmSetWindowAttribute(back, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const _ as *const c_void, 4).is_ok(), Relaxed);
+            _ = DwmSetWindowAttribute(back, DWMWA_BORDER_COLOR, &none as *const _ as *const c_void, 4);
+        }
         for work in [&APP_WORK, &FILE_WORK, &SEE_WORK, &NET_WORK, &CLIP_WORK] {
             work.start();
         }
