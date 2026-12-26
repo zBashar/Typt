@@ -151,6 +151,28 @@ Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1200; Shot clear; Say '{ENTER}' 1200
 Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
 Check 'closed at the end' (-not (Open))
 
+# Windows' own keys: asked for the way the installer asks, while Typt runs
+$adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+$exe = (Get-Process -Id $mine).Path
+Start-Process $exe -ArgumentList '--default', 'on' -Wait
+Start-Sleep 2
+Check 'Windows is told to leave Win+V and Win+S alone' ((Get-ItemProperty $adv).DisabledHotkeys -eq 'VS')
+Check 'the choice is in the settings' ((Get-Content "$data\settings.ini" -Raw) -match 'windows=1')
+Check 'the copy that runs is still the same one' ((Owner) -eq $mine)
+# Windows reads that when its own bar starts: start it again, as a sign-in would
+Stop-Process -Name explorer -Force -ErrorAction SilentlyContinue; Start-Sleep 8
+if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 8 }
+Start-Sleep 35
+With 0x5B 0x56; Start-Sleep 1
+$took = Open
+"Win+V opens Typt after Windows started again: $took"
+if ($took) { Shot winv; Say '{ESC}' 600; Say '{ESC}' 600 } else { Key 0x1B; Start-Sleep 1 }
+Start-Process $exe -ArgumentList '--default', 'off' -Wait
+Start-Sleep 2
+Check 'Windows gets its keys back' ($null -eq (Get-ItemProperty $adv).DisabledHotkeys)
+Check 'and the settings say so' ((Get-Content "$data\settings.ini" -Raw) -match 'windows=0')
+Check 'closed after that' (-not (Open))
+
 $p = Get-Process -Id $mine
 "Memory: $([int]($p.PrivateMemorySize64 / 1mb)) MB private, $([int]($p.WorkingSet64 / 1mb)) MB in use, processor $([int]$p.CPU) s"
 Get-ChildItem $data -File | ForEach-Object { "kept $($_.Name) $($_.Length)" }

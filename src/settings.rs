@@ -16,13 +16,15 @@ pub struct Settings {
     pub clipboard: bool,
     /// Our own list of every drive.
     pub find: bool,
+    /// Win+V and Win+S open Typt in place of Windows' own clipboard history and search.
+    pub windows: bool,
     /// Where Snipt was seen last.
     pub snipt: String,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, snipt: String::new() }
+        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new() }
     }
 }
 
@@ -81,6 +83,7 @@ pub fn load() {
         early: number("early", 0) != 0,
         clipboard: number("clipboard", 1) != 0,
         find: number("drives", 1) != 0,
+        windows: number("windows", 0) != 0,
         snipt: text(&snipt),
     };
     *NOW.lock().unwrap() = Some(read);
@@ -96,6 +99,7 @@ pub fn save() {
     write("early", switch(s.early));
     write("clipboard", switch(s.clipboard));
     write("drives", switch(s.find));
+    write("windows", switch(s.windows));
     write("snipt", &s.snipt);
 }
 

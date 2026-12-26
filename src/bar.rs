@@ -38,6 +38,7 @@ const T_CLIP: usize = 8;
 const T_CLIPSAVE: usize = 9;
 const T_PASTE: usize = 10;
 const T_WINS: usize = 11;
+const T_KEYS: usize = 12;
 const M_OPEN: usize = 1;
 const M_SETTINGS: usize = 2;
 const M_QUIT: usize = 3;
@@ -49,6 +50,8 @@ static SHOWN: AtomicBool = AtomicBool::new(false);
 static DARK: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false); // the page is working on a picture
 static HOT_OK: AtomicBool = AtomicBool::new(false);
+/// Windows' own keys: 0 not asked for, 1 ours, 2 asked for but Windows still holds them until the next sign-in.
+static KEYS: AtomicU32 = AtomicU32::new(0);
 static GLASS: AtomicBool = AtomicBool::new(false); // the page is ours and drawn over nothing, so the bar can grow and shrink inside the window
 static VEILED: AtomicBool = AtomicBool::new(false); // shown, but still cut down to nothing until the page has drawn itself closed: otherwise the last results flash by
 static IN_FRONT: AtomicBool = AtomicBool::new(false); // the bar has had the keyboard since it opened
@@ -131,6 +134,45 @@ pub fn hot(on: bool) -> bool {
     }
 }
 
+const ADVANCED: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+
+/// Writes the choice down and tells Windows to leave Win+V and Win+S alone, or to take them back. Windows reads this
+/// when someone signs in, so its own keys go on working until then. Safe to do twice.
+pub fn windows_keys(on: bool) {
+    settings::change(|s| s.windows = on);
+    settings::save();
+    let had = reg_text(ADVANCED, "DisabledHotkeys").unwrap_or_default();
+    let mut now: String = had.chars().filter(|c| !"VSvs".contains(*c)).collect();
+    if on {
+        now.push_str("VS");
+    }
+    if now.is_empty() {
+        reg_remove(ADVANCED, "DisabledHotkeys");
+    } else if now != had {
+        reg_write(ADVANCED, "DisabledHotkeys", &now);
+    }
+}
+
+/// Takes Win+V and Win+S when the person chose that, and lets go of them when not.
+pub fn take_keys() -> u32 {
+    unsafe {
+        _ = UnregisterHotKey(Some(bar()), 2);
+        _ = UnregisterHotKey(Some(bar()), 3);
+        no_timer(T_KEYS);
+        let mut state = 0;
+        if settings::get().windows {
+            let v = RegisterHotKey(Some(bar()), 2, MOD_WIN | MOD_NOREPEAT, 'V' as u32).is_ok();
+            let s = RegisterHotKey(Some(bar()), 3, MOD_WIN | MOD_NOREPEAT, 'S' as u32).is_ok();
+            state = if v && s { 1 } else { 2 };
+            if state == 2 {
+                timer(T_KEYS, 30000); // Windows lets go of them when it starts again
+            }
+        }
+        KEYS.store(state, Relaxed);
+        state
+    }
+}
+
 fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
     let mut n = NOTIFYICONDATAW { cbSize: size_of::<NOTIFYICONDATAW>() as u32, hWnd: bar(), uID: 1, uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP, uCallbackMessage: WM_TRAY, hIcon: HICON(ICON.load(Relaxed) as *mut _), ..Default::default() };
     let put = |to: &mut [u16], text: &str| {
@@ -150,7 +192,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":8,\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":9,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -160,6 +202,7 @@ pub fn send_state() {
         crate::VERSION,
         !snipt::find().is_empty(),
         update::READY.load(Relaxed),
+        KEYS.load(Relaxed),
         s.clipboard,
         clip::count(),
         s.find,
@@ -779,6 +822,11 @@ pub fn message(text: &str) {
             start_with_windows(switch(1), own_path());
             send_state();
         }
+        "keys" => {
+            windows_keys(switch(1));
+            take_keys();
+            send_state();
+        }
         "auto" => {
             settings::change(|s| s.auto_update = switch(1));
             settings::save();
@@ -1010,11 +1058,19 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
     unsafe {
         if message == TASKBAR_CREATED.load(Relaxed) && message != 0 {
             tray(NIM_ADD, None);
+            take_keys(); // Windows' own bar started again: it may have let go of its keys
             return LRESULT(0);
         }
         match message {
             WM_HOTKEY => {
-                if shown() && GetForegroundWindow() == window { hide_bar() } else { show_bar("") }
+                if shown() && GetForegroundWindow() == window { hide_bar() } else { show_bar(if w.0 == 2 { "clip" } else { "" }) }
+            }
+            WM_KEYS => {
+                windows_keys(w.0 != 0);
+                take_keys();
+                if shown() {
+                    send_state();
+                }
             }
             WM_CLIPBOARDUPDATE => on_copy(),
             WM_LISTED => {
@@ -1122,6 +1178,11 @@ fn on_timer(which: usize) {
         T_CLIPSAVE => CLIP_WORK.add(clip::save, false),
         T_PASTE => clip::paste_now(),
         T_WINS => crate::wins::send(0),
+        T_KEYS => {
+            if take_keys() == 1 && shown() {
+                send_state();
+            }
+        }
         T_SNIPT => snipt::run(&SNIPT_ORDER.take()),
         T_RESTART => {
             if idle() {
@@ -1173,6 +1234,17 @@ pub fn run() {
         let first = arguments.first().map_or("", |a| a.as_str());
         let hidden = arguments.iter().take(2).any(|a| a == "hidden");
         _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        // the installer, or Typt's own removal: Typt in place of Windows' keys, or Windows' keys back. No window.
+        if first == "--default" || first == "default" {
+            let on = arguments.get(1).is_some_and(|a| a == "on");
+            settings::load();
+            windows_keys(on);
+            // a copy that runs follows at once, and keeps the choice when it saves its settings later
+            if let Ok(other) = FindWindowW(CLASS, PCWSTR::null()) {
+                _ = PostMessageW(Some(other), WM_KEYS, WPARAM(on as usize), LPARAM(0));
+            }
+            return;
+        }
         let one = CreateMutexW(None, true, ONE);
         if GetLastError() == ERROR_ALREADY_EXISTS {
             if first == "restarted" {
@@ -1232,6 +1304,7 @@ pub fn run() {
         std::thread::spawn(|| drives::switch(settings::get().find, settings::folder()));
         _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(window);
         tray(NIM_ADD, None);
+        take_keys();
         if !hot(true) {
             tray(NIM_MODIFY, Some("Another program is using this shortcut. Close it, or pick another one in Settings."));
         }

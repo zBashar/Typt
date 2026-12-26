@@ -182,7 +182,7 @@ fn main() {
     check("files answer", pump(3000).starts_with("{\"type\":\"files\",\"seq\":7"));
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":8") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":9") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates
@@ -364,6 +364,25 @@ fn main() {
         check("the history of the C++ version is kept", c.len() == 2 && c[0].id == 7 && c[0].text == "from before" && c[1].kind == 'f' && c[1].text == "C:\\a.txt");
         clip::forget(0);
         clip::save();
+    }
+
+    // Windows' own keys
+    {
+        let advanced = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
+        let before = reg_text(advanced, "DisabledHotkeys");
+        reg_write(advanced, "DisabledHotkeys", "X");
+        typt::bar::windows_keys(true);
+        typt::bar::windows_keys(true);
+        check("Windows is told to leave Win+V and Win+S alone, once", reg_text(advanced, "DisabledHotkeys").as_deref() == Some("XVS") && settings::get().windows);
+        typt::bar::windows_keys(false);
+        check("and gets them back, with what the person had switched off themselves", reg_text(advanced, "DisabledHotkeys").as_deref() == Some("X") && !settings::get().windows);
+        reg_remove(advanced, "DisabledHotkeys");
+        typt::bar::windows_keys(true);
+        typt::bar::windows_keys(false);
+        check("nothing is left behind", reg_text(advanced, "DisabledHotkeys").is_none());
+        if let Some(before) = before {
+            reg_write(advanced, "DisabledHotkeys", &before);
+        }
     }
 
     // the open windows
