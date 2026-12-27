@@ -782,7 +782,9 @@ pub fn message(text: &str) {
         // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
         "glass" => {
             FROST.store((int(1) as i32).clamp(0, 2), Relaxed);
-            let on = frost();
+            // "Transparency effects" switched off in Windows' settings counts for Typt too
+            let asked = reg_number("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "EnableTransparency") != Some(0);
+            let on = asked && frost();
             if !on {
                 FROST.store(0, Relaxed);
             }

@@ -288,6 +288,12 @@ pub fn reg_text(key: &str, name: &str) -> Option<String> {
     (got == ERROR_SUCCESS).then(|| text(&out))
 }
 
+pub fn reg_number(key: &str, name: &str) -> Option<u32> {
+    let (mut out, mut size) = (0u32, 4u32);
+    let got = unsafe { RegGetValueW(HKEY_CURRENT_USER, &h(key), &h(name), RRF_RT_REG_DWORD, None, Some(&mut out as *mut u32 as *mut _), Some(&mut size)) };
+    (got == ERROR_SUCCESS).then_some(out)
+}
+
 pub fn reg_bytes(key: &str, name: &str) -> Option<Vec<u8>> {
     let mut out = [0u8; 64];
     let mut size = out.len() as u32;
