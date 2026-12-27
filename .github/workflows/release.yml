@@ -82,7 +82,7 @@ jobs:
         shell: pwsh
         run: ./tools/try.ps1
   publish:
-    needs: [build, test, window]
+    needs: [build, test, window, setup-test]
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
