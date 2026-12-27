@@ -1067,6 +1067,23 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             WM_HOTKEY => {
                 if shown() && GetForegroundWindow() == window { hide_bar() } else { show_bar(if w.0 == 2 { "clip" } else { "" }) }
             }
+            // After the screen was locked, the PC slept or another person was signed in, the keys are taken anew, so
+            // that the first press works. 0x02B1 is the session message: 1 and 3 connected, 5 signed in, 8 unlocked.
+            // 0x0218 is the power message: 7 and 18 woke up.
+            0x02B1 | 0x0218 => {
+                if (message == 0x02B1 && matches!(w.0, 1 | 3 | 5 | 8)) || (message == 0x0218 && matches!(w.0, 7 | 18)) {
+                    if HOT_OK.load(Relaxed) {
+                        hot(true); // not while a new shortcut is being recorded
+                    }
+                    take_keys();
+                    if message == 0x02B1 && shown() {
+                        hide_bar(); // what was open before the lock is not what the person came back for
+                    }
+                }
+                if message == 0x0218 {
+                    return LRESULT(1);
+                }
+            }
             WM_KEYS => {
                 windows_keys(w.0 != 0);
                 take_keys();
@@ -1306,6 +1323,7 @@ pub fn run() {
         std::thread::spawn(|| drives::switch(settings::get().find, settings::folder()));
         _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(window);
         tray(NIM_ADD, None);
+        _ = windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(bar(), 0 /* this session */);
         take_keys();
         if !hot(true) {
             tray(NIM_MODIFY, Some("Another program is using this shortcut. Close it, or pick another one in Settings."));

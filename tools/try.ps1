@@ -15,6 +15,7 @@ using System; using System.Runtime.InteropServices;
 public static class W {
  [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -150,6 +151,16 @@ Ctl 0xBC; Start-Sleep 1; Shot settings
 Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1200; Shot clear; Say '{ENTER}' 1200; Shot plain; Say '{ENTER}' 1200
 Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
 Check 'closed at the end' (-not (Open))
+
+# coming back from a locked screen and from sleep: the shortcut works on the first press
+[void][W]::PostMessage((Bar), 0x02B1, 8, 0); [void][W]::PostMessage((Bar), 0x0218, 18, 0); Start-Sleep 1
+Hot
+Check 'the shortcut opens the bar on the first press after an unlock' (Open)
+[void][W]::PostMessage((Bar), 0x02B1, 8, 0); Start-Sleep 1
+Check 'what was open is closed when the screen is unlocked' (-not (Open))
+Hot
+Check 'and the shortcut opens it again at once' (Open)
+Say '{ESC}' 600; Say '{ESC}' 600
 
 # Windows' own keys: asked for the way the installer asks, while Typt runs
 $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
