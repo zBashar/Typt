@@ -1224,7 +1224,7 @@ fn on_timer(which: usize) {
                 NET_WORK.add(|| update::check(false), true);
             }
             // an installed copy only looks whether its installer brought a new file, which costs nothing
-            timer(T_UPDATE, if update::installed() { 600 * 1000 } else if s.early { 3600 * 1000 } else { 24 * 3600 * 1000 });
+            timer(T_UPDATE, if update::installed() { 60 * 1000 } else if s.early { 300 * 1000 } else { 24 * 3600 * 1000 });
         }
         _ => {}
     }

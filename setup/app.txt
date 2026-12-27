@@ -15,8 +15,8 @@ start = yes
 settings = %LOCALAPPDATA%\Typt
 # A second box in the installer, at a first installing only. Ticked, Typt is run once with "default on", unticked with
 # "default off": Win+V and Win+S then open Typt, or stay with Windows.
-default = Open Typt with Win+V and Win+S in place of Windows' clipboard history and search
-default ar = فتح Typt بالمفتاحين Win+V و Win+S بدلًا من سجل الحافظة والبحث في Windows
+default = Use Typt for Win+V and Win+S
+default ar = استخدام Typt للمفتاحين Win+V و Win+S
 default on = --default on
 default off = --default off
 # Typt is started once with this before it is removed: Windows gets its keys back.

@@ -170,6 +170,8 @@ fn check_installed(asked: bool) {
         return;
     }
     state("checking", "");
+    // tells the updater to ask now, also for a copy that does not follow test versions; it deletes the file itself
+    _ = std::fs::write(format!("{}\\Typt\\look-now", env("ProgramData")), b"");
     use std::os::windows::process::CommandExt;
     let ran = std::process::Command::new("schtasks.exe").args(["/run", "/tn", "Typt update"]).creation_flags(0x0800_0000 /* no window */).status().is_ok_and(|s| s.success());
     if !ran {
