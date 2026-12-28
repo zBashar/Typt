@@ -5,7 +5,17 @@
 **Press Shift+Space and type.** Typt opens your apps, finds your files on every drive, remembers what you copied, copies icons and logos, does sums, and opens any
 [Kashkool](https://astonishing-rugelach-2c60c1.netlify.app) tool in a window of its own. Written in Rust. One small installer, no account.
 
-[Get it](#get-it) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Updates](#updates) · [Privacy](#privacy) · [Build it](#build-it) · [More tools](#more-tools)
+[What it is](#what-typt-is-and-why-you-would-want-it) · [Get it](#get-it) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Updates](#updates) · [Privacy](#privacy) · [Build it](#build-it) · [More tools](#more-tools)
+
+## What Typt is, and why you would want it
+
+Typt is a launcher for Windows: one small bar that opens with Shift+Space, wherever you are. Type a few letters, press Enter, and you are there. It does the job of the search in the Start menu, only faster and with far more in it, and if you want it can also answer Win+S and Win+V in place of Windows. It is free and asks for no account.
+
+**Apps, files and windows.** Typt opens your apps and finds files and folders on every drive. It keeps its own list of names, so nothing waits for Windows to index anything, and a few words such as "masheed logo" are enough. What you open most comes first. It also lists the windows that are open, so typing a name takes you straight to one.
+
+**Your clipboard and your words.** Typt remembers what you copied: text, colours, pictures and files. Search the history and press Enter to paste into the window you came from. Save a reply, a link or a prompt under a short word and paste it the same way. Ctrl+K on a file copies it or its path, and resizes or converts a picture without opening anything. The history stays on your PC, and what looks like a password is skipped.
+
+**Made for design work.** More than 130,000 icons and 8,600 brand logos are one search away, to copy as SVG or PNG or to drag straight into your program. Sums, units and colour codes are answered while you type. Every Kashkool tool opens in a window of its own, and Snipt's captures start from the same bar.
 
 ## Get it
 
