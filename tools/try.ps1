@@ -151,16 +151,17 @@ Say 'photo day' 2000
 Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
 if (-not (Open)) { Hot }
 Ctl 0xBC; Start-Sleep 1; Shot settings
-# the styles of the kit: Typt starts with the one every tool starts with, Enter on the row goes to the next
-Say '{DOWN}{DOWN}' 500; Say '{ENTER}' 1500; Shot style-windows
+# the styles of the kit: Enter on the row shows all eight, and the arrows go among them
+Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500; Shot style-choose
+Say '{DOWN}' 500; Say '{ENTER}' 1500; Shot style-chosen
 $ini = Get-Content "$data\settings.ini" -Raw
-Check 'a style chosen here is its own' ($ini -match 'kit_style=Windows' -and $ini -match 'kit_style_follow=0')
-Say '{ENTER}' 1500; Shot style-mac
+Check 'a style chosen here is its own' ($ini -match 'kit_style=Mac' -and $ini -match 'kit_style_follow=0')
+Say '{RIGHT}' 500; Say '{ENTER}' 1500
 # Make it universal: the file the tools share names Typt's style
-Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500
+Say '{DOWN}{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500
 $shared = Get-Content "$env:KASHKOOL_STYLE\style.txt" -Raw -ErrorAction SilentlyContinue
 "Shared: $shared"
-Check 'made universal, the shared style is Typt''s' ($shared -match 'look=Mac' -and $shared -match 'by=Typt')
+Check 'made universal, the shared style is Typt''s' ($shared -match 'look=Liquid Glass' -and $shared -match 'by=Typt')
 Check 'and Typt goes with it again' ((Get-Content "$data\settings.ini" -Raw) -match 'kit_style_follow=1')
 Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
 # another tool makes its style universal: Typt wears it the next time it opens
@@ -168,8 +169,14 @@ Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
 Start-Sleep 1; Hot; Start-Sleep 1; Shot style-kashkool
 Check 'a style made universal elsewhere is taken' ((Get-Content "$data\settings.ini" -Raw) -match 'kit_style=Kashkool')
 Say '{ESC}' 600; Say '{ESC}' 600
-"look=Island`r`ntone=0`r`ndark=`r`naccent=`r`nstamp=4102444801`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii
-Start-Sleep 1; Hot; Start-Sleep 1; Shot style-island; Say '{ESC}' 600; Say '{ESC}' 600
+# each of the eight as it looks on a real desktop, dark and light by turns
+$stamp = 4102444801; $dark = 1
+foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'Kashkool', 'Frosted') {
+  "look=$look`r`ncolour=`r`ndark=$dark`r`nstamp=$stamp`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii; $stamp++; $dark = 1 - $dark
+  Start-Sleep 1; Hot; Say 'photo day' 2000; Shot "eight-$($look.ToLower().Replace(' ', '-'))"
+  Check "Typt wears $look" ((Get-Content "$data\settings.ini" -Raw) -match "kit_style=$look")
+  Say '{ESC}' 600; Say '{ESC}' 600
+}
 # liquid glass, which Typt draws itself: over a dark page, a white one and a crowd of tiles, each filling the screen
 $behind = @'
 param($kind)
@@ -187,12 +194,11 @@ if ($kind -eq 'busy') {
 $w = New-Object Windows.Forms.Form; $w.FormBorderStyle = 'None'; $w.StartPosition = 'Manual'; $w.Bounds = $s; $w.BackgroundImage = $b; [void]$w.ShowDialog()
 '@
 $behind | Out-File "$env:TEMP\behind.ps1" -Encoding utf8
-$stamp = 4102444802
 foreach ($kind in 'dark', 'bright', 'busy') {
   $page = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$env:TEMP\behind.ps1", $kind -PassThru
   Start-Sleep 5; Click 40 300
   foreach ($dark in 1, 0) {
-    "look=Liquid`r`ntone=0`r`ndark=$dark`r`naccent=`r`nstamp=$stamp`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii; $stamp++
+    "look=Liquid Glass`r`ntone=0`r`ndark=$dark`r`naccent=`r`nstamp=$stamp`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii; $stamp++
     Start-Sleep 1; Hot; Say 'photo day' 2500
     Check "liquid glass opens over the $kind page" (Open)
     Shot "liquid-$(if ($dark) { 'dark' } else { 'light' })-over-$kind"
