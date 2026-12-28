@@ -75,6 +75,7 @@ pub static DPI: AtomicU32 = AtomicU32::new(96);
 /// can get, so results never resize the page.
 pub static BOX: [AtomicI32; 5] = [AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0), AtomicI32::new(0)];
 static FROST: AtomicI32 = AtomicI32::new(0); // the glass look: 0 none, 1 frosted, 2 clear
+static KIT: AtomicBool = AtomicBool::new(false); // the page wears the kit's styles (it asked for them); an older page keeps its own two looks
 
 thread_local! {
     static ENVIRONMENT: RefCell<Option<ICoreWebView2Environment>> = const { RefCell::new(None) };
@@ -261,7 +262,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":9,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":10,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -339,6 +340,26 @@ pub fn place(screen: &RECT, work: &RECT) -> RECT {
     RECT { left, top: cy - half, right: left + px(647.), bottom: cy + half + px(7.) }
 }
 
+/// Puts the kit's style on: the page gets its colours, the pane of glass its tint, the tool windows their dark or light.
+fn wear() {
+    let look = crate::style::look();
+    DARK.store(look.dark, Relaxed);
+    FROST.store(look.glass as i32, Relaxed);
+    let on = look.glass && frost();
+    if !on {
+        FROST.store(0, Relaxed);
+        frost(); // takes the pane away
+    }
+    to_page(crate::style::message());
+    to_page(format!("{{\"type\":\"glass\",\"on\":{on},\"round\":{}}}", ROUND.load(Relaxed)));
+    for tool in tool_windows() {
+        dark_title(tool);
+    }
+    if shown() {
+        shape();
+    }
+}
+
 /// Nothing behind the page: what it leaves empty shows the desktop.
 fn glass() {
     if GLASS.load(Relaxed) {
@@ -411,6 +432,8 @@ fn frost() -> bool {
     let level = FROST.load(Relaxed);
     // alpha, blue, green, red
     let colour = match (DARK.load(Relaxed), level) {
+        // a page that wears the kit's styles: the pane is the style's
+        _ if KIT.load(Relaxed) => crate::style::pane(&crate::style::look()),
         (true, 2) => 0x33141211,
         (true, _) => 0x80141211,
         (false, 2) => 0x40F0F4F4,
@@ -510,6 +533,10 @@ pub fn hide_bar() {
 
 pub fn show_bar(view: &str) {
     static LAST: (AtomicI32, AtomicU32) = (AtomicI32::new(0), AtomicU32::new(0));
+    // the style the programs share may be another one by now, or Windows went dark or light
+    if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
+        wear();
+    }
     unsafe {
         let front = GetForegroundWindow();
         if !front.is_invalid() && front != bar() {
@@ -849,6 +876,20 @@ pub fn message(text: &str) {
             open_outside(&arg(1));
         }
         // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
+        // the styles of the kit. Alone: the page asks what to wear. With a name: that style was chosen here.
+        "style" | "tone" | "shade" | "universal" => {
+            KIT.store(true, Relaxed);
+            match (parts[0].as_str(), arg(1).as_str()) {
+                ("style", "") => _ = crate::style::follow(),
+                ("style", name) => crate::style::choose(Some(name), None, None),
+                ("tone", _) => crate::style::choose(None, Some(int(1).max(0) as usize), None),
+                ("shade", how) => crate::style::choose(None, None, Some(match how { "dark" => Some(true), "light" => Some(false), _ => None })),
+                _ => crate::style::universal(),
+            }
+            wear();
+        }
+        "glass" if KIT.load(Relaxed) => {}
+        "theme" if KIT.load(Relaxed) => {}
         "glass" => {
             FROST.store((int(1) as i32).clamp(0, 2), Relaxed);
             // "Transparency effects" switched off in Windows' settings counts for Typt too

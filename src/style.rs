@@ -1,0 +1,86 @@
+//! The style: Typt wears the same styles as Dockt, Kept and Snipt, under the same names (`kit.rs`, the same file
+//! in all of them), and goes with the one they share until someone chooses a style in Typt itself.
+//! The page draws the bar, so the program hands it every colour of the style; the page only wears them.
+use crate::base::*;
+use crate::kit::{self, Own, Tints};
+use crate::settings;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
+use windows::core::w;
+
+/// When the shared file was last looked at.
+static WRITTEN: AtomicU64 = AtomicU64::new(0);
+/// The colour of the desktop picture, when the program that shared the style knew it.
+static PICTURE: Mutex<Option<u32>> = Mutex::new(None);
+
+fn own() -> Own {
+    settings::get().kit
+}
+
+/// Windows' accent colour, the shade for light and the one for dark.
+fn accent() -> (u32, u32) {
+    let mut shades = [0u8; 32];
+    let mut size = 32u32;
+    let key = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent");
+    let got = unsafe { RegGetValueW(HKEY_CURRENT_USER, key, w!("AccentPalette"), RRF_RT_REG_BINARY, None, Some(shades.as_mut_ptr() as *mut _), Some(&mut size)) };
+    let shade = |at: usize| (shades[at] as u32) << 16 | (shades[at + 1] as u32) << 8 | shades[at + 2] as u32;
+    if got == ERROR_SUCCESS && size == 32 { (shade(16), shade(4)) } else { (0x005FB8, 0x60CDFF) }
+}
+
+/// Every colour and size of the style as it is now.
+pub fn look() -> Tints {
+    let themes = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    let dark = reg_number(themes, "AppsUseLightTheme") == Some(0);
+    // "Transparency effects" switched off in Windows' settings counts for Typt too
+    let see_through = reg_number(themes, "EnableTransparency") != Some(0);
+    kit::tints(&own(), dark, accent(), see_through, *PICTURE.lock().unwrap())
+}
+
+/// The colour Windows lays over the blurred desktop behind the bar: alpha, blue, green, red.
+pub fn pane(t: &Tints) -> u32 {
+    crate::wear::pane(t)
+}
+
+/// What the page needs to wear the style and to offer the others: one message.
+pub fn message() -> String {
+    crate::wear::message(&own(), &look())
+}
+
+/// Goes with the style the programs share, if it is another one now. True: Typt looks different from here on.
+pub fn follow() -> bool {
+    let written = kit::written();
+    if WRITTEN.swap(written, Relaxed) == written {
+        return false;
+    }
+    *PICTURE.lock().unwrap() = kit::Shared::read().and_then(|s| s.accent);
+    let mut own = own();
+    if !own.take() {
+        return false;
+    }
+    settings::change(|s| s.kit = own);
+    settings::save();
+    true
+}
+
+/// A style chosen in Typt itself: its name, or a colour beside it, or light and dark.
+pub fn choose(look: Option<&str>, tone: Option<usize>, dark: Option<Option<bool>>) {
+    let mut own = own();
+    let name = look.map(str::to_string).unwrap_or(own.look.clone());
+    // another style starts light or dark as it is meant: some are always one of them
+    let shade = dark.unwrap_or(if look.is_some() { None } else { own.dark });
+    let colour = tone.map_or(own.tone, |t| kit::TONES[t.min(kit::TONES.len() - 1)]);
+    own.chose(&name, colour, shade, false);
+    settings::change(|s| s.kit = own);
+    settings::save();
+}
+
+/// "Make it universal": Dockt, Kept and Snipt take Typt's style.
+pub fn universal() {
+    let mut own = own();
+    own.universal("Typt", *PICTURE.lock().unwrap());
+    WRITTEN.store(kit::written(), Relaxed);
+    settings::change(|s| s.kit = own);
+    settings::save();
+}

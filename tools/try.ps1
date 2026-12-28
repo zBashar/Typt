@@ -66,6 +66,7 @@ Add-Type -Namespace N -Name S -MemberDefinition '[DllImport("user32.dll",CharSet
 $r = [IntPtr]::Zero; [void][N.S]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 2000, [ref]$r)
 $new = (Resolve-Path build\Typt.exe).Path
 $local = $env:LOCALAPPDATA
+$env:KASHKOOL_STYLE = "$env:TEMP\typt shared style"; Remove-Item $env:KASHKOOL_STYLE -Recurse -Force -ErrorAction SilentlyContinue   # never someone's own shared style
 $home2 = "$env:TEMP\typt try"; Remove-Item $home2 -Recurse -Force -ErrorAction SilentlyContinue; mkdir $home2 | Out-Null
 $files = 'C:\Clients\Masheed\Posts'; mkdir $files -Force | Out-Null
 $picture = New-Object Drawing.Bitmap 1600, 900; [Drawing.Graphics]::FromImage($picture).Clear([Drawing.Color]::OrangeRed); $picture.Save("$files\Photo day.png")
@@ -150,9 +151,25 @@ Say 'photo day' 2000
 Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
 if (-not (Open)) { Hot }
 Ctl 0xBC; Start-Sleep 1; Shot settings
-# the glass setting: one Enter makes it clear glass, two more bring frosted back by way of off
-Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1200; Shot clear; Say '{ENTER}' 1200; Shot plain; Say '{ENTER}' 1200
+# the styles of the kit: Typt starts with the one every tool starts with, Enter on the row goes to the next
+Say '{DOWN}{DOWN}' 500; Say '{ENTER}' 1500; Shot style-windows
+$ini = Get-Content "$data\settings.ini" -Raw
+Check 'a style chosen here is its own' ($ini -match 'kit_style=Windows' -and $ini -match 'kit_style_follow=0')
+Say '{ENTER}' 1500; Shot style-mac
+# Make it universal: the file the tools share names Typt's style
+Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500
+$shared = Get-Content "$env:KASHKOOL_STYLE\style.txt" -Raw -ErrorAction SilentlyContinue
+"Shared: $shared"
+Check 'made universal, the shared style is Typt''s' ($shared -match 'look=Mac' -and $shared -match 'by=Typt')
+Check 'and Typt goes with it again' ((Get-Content "$data\settings.ini" -Raw) -match 'kit_style_follow=1')
 Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
+# another tool makes its style universal: Typt wears it the next time it opens
+"look=Kashkool`r`ntone=0`r`ndark=0`r`naccent=`r`nstamp=4102444800`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii
+Start-Sleep 1; Hot; Start-Sleep 1; Shot style-kashkool
+Check 'a style made universal elsewhere is taken' ((Get-Content "$data\settings.ini" -Raw) -match 'kit_style=Kashkool')
+Say '{ESC}' 600; Say '{ESC}' 600
+"look=Island`r`ntone=0`r`ndark=`r`naccent=`r`nstamp=4102444801`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii
+Start-Sleep 1; Hot; Start-Sleep 1; Shot style-island; Say '{ESC}' 600; Say '{ESC}' 600
 Check 'closed at the end' (-not (Open))
 
 # coming back from a locked screen and from sleep: the shortcut works on the first press

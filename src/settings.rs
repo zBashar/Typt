@@ -20,11 +20,13 @@ pub struct Settings {
     pub windows: bool,
     /// Where Snipt was seen last.
     pub snipt: String,
+    /// The style, shared with Dockt, Kept and Snipt. See `style.rs`.
+    pub kit: crate::kit::Own,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new() }
+        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new(), kit: crate::kit::Own::default() }
     }
 }
 
@@ -85,6 +87,18 @@ pub fn load() {
         find: number("drives", 1) != 0,
         windows: number("windows", 0) != 0,
         snipt: text(&snipt),
+        kit: {
+            let mut own = crate::kit::Own::default();
+            for name in ["kit_style", "kit_style_tone", "kit_style_dark", "kit_style_follow", "kit_style_seen"] {
+                let mut value = [0u16; 64];
+                unsafe { GetPrivateProfileStringW(w!("bar"), &h(name), w!(""), Some(&mut value), &f) };
+                let value = text(&value);
+                if name != "kit_style" || !value.trim().is_empty() {
+                    own.line(name, &value);
+                }
+            }
+            own
+        },
     };
     *NOW.lock().unwrap() = Some(read);
 }
@@ -101,6 +115,11 @@ pub fn save() {
     write("drives", switch(s.find));
     write("windows", switch(s.windows));
     write("snipt", &s.snipt);
+    for line in s.kit.lines().lines() {
+        if let Some((name, value)) = line.split_once('=') {
+            write(name, value);
+        }
+    }
 }
 
 /// Back to how a new copy starts. Only the tests need this.
