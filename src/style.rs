@@ -29,12 +29,16 @@ fn accent() -> (u32, u32) {
     if got == ERROR_SUCCESS && size == 32 { (shade(16), shade(4)) } else { (0x005FB8, 0x60CDFF) }
 }
 
+const THEMES: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+fn windows_dark() -> bool {
+    reg_number(THEMES, "AppsUseLightTheme") == Some(0)
+}
+
 /// Every colour and size of the style as it is now.
 pub fn look() -> Tints {
-    let themes = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
-    let dark = reg_number(themes, "AppsUseLightTheme") == Some(0);
+    let dark = windows_dark();
     // "Transparency effects" switched off in Windows' settings counts for Typt too
-    let see_through = reg_number(themes, "EnableTransparency") != Some(0);
+    let see_through = reg_number(THEMES, "EnableTransparency") != Some(0);
     kit::tints(&own(), dark, accent(), see_through, *PICTURE.lock().unwrap())
 }
 
@@ -45,7 +49,7 @@ pub fn pane(t: &Tints) -> u32 {
 
 /// What the page needs to wear the style and to offer the others: one message.
 pub fn message() -> String {
-    crate::wear::message(&own(), &look())
+    crate::wear::message(&own(), &look(), windows_dark())
 }
 
 /// Goes with the style the programs share, if it is another one now. True: Typt looks different from here on.

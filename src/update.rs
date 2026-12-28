@@ -157,6 +157,27 @@ pub fn tell_installer(early: bool) {
     }
 }
 
+/// The newest version there is, its SHA-256 and where it lies. None when GitHub cannot be reached.
+fn newest() -> Option<(String, String, String)> {
+    let (mut version, mut hash, mut from, mut reached) = (String::new(), String::new(), String::new(), false);
+    for way in ["/latest/download/", "/download/test/"] {
+        if way == "/download/test/" && !settings::get().early {
+            break;
+        }
+        let place = format!("{RELEASES}{way}");
+        let Some(about) = fetch(&format!("{place}typt.json"), 65536) else { continue }; // there may be no test version right now
+        reached = true;
+        let about = String::from_utf8_lossy(&about);
+        let found = value(&about, "version");
+        if !found.is_empty() && (version.is_empty() || compare(&version, &found).is_lt()) {
+            version = found;
+            hash = value(&about, "sha256");
+            from = place;
+        }
+    }
+    reached.then_some((version, hash, from))
+}
+
 fn check_installed(asked: bool) {
     let found = |version: String| {
         READY.store(true, Ordering::Relaxed);
@@ -170,6 +191,11 @@ fn check_installed(asked: bool) {
         return;
     }
     state("checking", "");
+    let Some((version, ..)) = newest() else { return state("offline", "") };
+    if version.is_empty() || compare(crate::VERSION, &version).is_ge() {
+        return state("newest", crate::VERSION);
+    }
+    state("loading", &version);
     // tells the updater to ask now, also for a copy that does not follow test versions; it deletes the file itself
     _ = std::fs::write(format!("{}\\Typt\\look-now", env("ProgramData")), b"");
     use std::os::windows::process::CommandExt;
@@ -177,13 +203,13 @@ fn check_installed(asked: bool) {
     if !ran {
         return state("failed", "");
     }
-    for _ in 0..30 {
+    for _ in 0..90 {
         std::thread::sleep(std::time::Duration::from_secs(2));
         if let Some(version) = replaced() {
             return found(version);
         }
     }
-    state("newest", crate::VERSION);
+    state("failed", "");
 }
 
 /// Looks for a newer version, and puts it in place when there is one. Runs on the network thread.
@@ -201,25 +227,7 @@ pub fn check(asked: bool) {
         return check_installed(asked);
     }
     state("checking", "");
-    let (mut version, mut hash, mut from, mut reached) = (String::new(), String::new(), String::new(), false);
-    for way in ["/latest/download/", "/download/test/"] {
-        if way == "/download/test/" && !settings::get().early {
-            break;
-        }
-        let place = format!("{RELEASES}{way}");
-        let Some(about) = fetch(&format!("{place}typt.json"), 65536) else { continue }; // there may be no test version right now
-        reached = true;
-        let about = String::from_utf8_lossy(&about);
-        let found = value(&about, "version");
-        if !found.is_empty() && (version.is_empty() || compare(&version, &found).is_lt()) {
-            version = found;
-            hash = value(&about, "sha256");
-            from = place;
-        }
-    }
-    if !reached {
-        return state("failed", "");
-    }
+    let Some((version, hash, from)) = newest() else { return state("offline", "") };
     if version.is_empty() || compare(crate::VERSION, &version).is_ge() {
         return state("newest", crate::VERSION);
     }
