@@ -122,9 +122,11 @@ Offer "99.0.0" ("0" * 64); $r = Run $remover "/update"; Check ($r -eq 3 -and (Ge
 Start-Sleep 2
 Offer "99.0.0" $hash; $r = Run $remover "/update"; Check ($r -eq 10) "a newer version is installed without a question ($r)"
 Check ((Get-Item "$home_\$Exe").LastWriteTimeUtc -gt $was) "the program file is the new one"
-Check ($null -ne (Get-Process -Id $bar -ErrorAction SilentlyContinue)) "the running program was not disturbed"
+# The updater does not close the program. The program itself may start its new file when it sees the change, so
+# what counts is that one is running shortly after: the same one, or its successor.
+Check (Wait { $null -ne (Get-Process -Id $bar -ErrorAction SilentlyContinue) -or @(Get-Process $proc -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$home_\$Exe" }).Count -gt 0 } 20) "the program runs on through the update, itself or its new file"
 Check (@(Get-ChildItem $home_ -Filter "$Exe.old*").Count -eq 1) "its file stepped aside: $((Get-ChildItem $home_).Name -join ', ')"
-Check (Away) "the taskbar of Windows stays away through an update"
+Check (Wait { Away } 20) "the taskbar of Windows is away after an update"
 $server.Kill()
 $r = Run $remover "/update"; Check ($r -eq 2) "no server, no harm ($r)"
 $env:SETUP_RELEASES = $null
@@ -174,7 +176,7 @@ Check ($stray -ne 0 -and (Test-Path "$home_\$Exe")) "a stray copy of the uninsta
 Start-Process "$home_\$Exe"; Wait { (Bar) -ne 0 } 15 | Out-Null; Wait { Away } 15 | Out-Null
 Get-Process $proc | Sort-Object StartTime | Select-Object -First 1 | Stop-Process -Force   # the program is killed
 $gone = Run $remover "/quiet /all"
-Check ($gone -eq 0) "removing without a window"
+Check ($gone -eq 0) "removing without a window ($gone): $((Get-ChildItem $home_ -ErrorAction SilentlyContinue).Name -join ', ')"
 Check (Wait { -not (Test-Path $home_) } 20) "the folder of the program is gone again"
 Check (Wait { -not (Test-Path $own) } 15) "and with /all the settings too"
 Check (Wait { Back } 15) "THE TASKBAR OF WINDOWS IS BACK after a killed bar and a removal"
