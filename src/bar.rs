@@ -211,9 +211,10 @@ pub fn windows_keys(on: bool) {
     settings::change(|s| s.windows = on);
     settings::save();
     let had = reg_text(ADVANCED, "DisabledHotkeys").unwrap_or_default();
+    // only Win+V: up to 1.1.1 Typt also took Win+S, which goes back to Windows here
     let mut now: String = had.chars().filter(|c| !"VSvs".contains(*c)).collect();
     if on {
-        now.push_str("VS");
+        now.push('V');
     }
     if now.is_empty() {
         reg_remove(ADVANCED, "DisabledHotkeys");
@@ -231,8 +232,7 @@ pub fn take_keys() -> u32 {
         let mut state = 0;
         if settings::get().windows {
             let v = RegisterHotKey(Some(bar()), 2, MOD_WIN | MOD_NOREPEAT, 'V' as u32).is_ok();
-            let s = RegisterHotKey(Some(bar()), 3, MOD_WIN | MOD_NOREPEAT, 'S' as u32).is_ok();
-            state = if v && s { 1 } else { 2 };
+            state = if v { 1 } else { 2 };
             if state == 2 {
                 timer(T_KEYS, 30000); // Windows lets go of them when it starts again
             }
@@ -1441,6 +1441,9 @@ pub fn run() {
         _ = windows::Win32::System::DataExchange::AddClipboardFormatListener(window);
         tray(NIM_ADD, None);
         _ = windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(bar(), 0 /* this session */);
+        if settings::get().windows {
+            windows_keys(true); // a version up to 1.1.1 also took Win+S: that one goes back to Windows
+        }
         take_keys();
         if !hot(true) {
             tray(NIM_MODIFY, Some("Another program is using this shortcut. Close it, or pick another one in Settings."));

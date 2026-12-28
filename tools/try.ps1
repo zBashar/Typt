@@ -170,7 +170,7 @@ $adv = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 $exe = (Get-Process -Id $mine).Path
 Start-Process $exe -ArgumentList '--default', 'on' -Wait
 Start-Sleep 2
-Check 'Windows is told to leave Win+V and Win+S alone' ((Get-ItemProperty $adv).DisabledHotkeys -eq 'VS')
+Check 'Windows is told to leave Win+V alone' ((Get-ItemProperty $adv).DisabledHotkeys -eq 'V')
 Check 'the choice is in the settings' ((Get-Content "$data\settings.ini" -Raw) -match 'windows=1')
 Check 'the copy that runs is still the same one' ((Owner) -eq $mine)
 # Windows reads that when its own bar starts: start it again, as a sign-in would
@@ -180,6 +180,12 @@ Start-Sleep 35
 With 0x5B 0x56; Start-Sleep 1
 $took = Open
 "Win+V opens Typt after Windows started again: $took"
+if ($took) { Say '{ESC}' 600; Say '{ESC}' 600 }
+With 0x5B 0x53; Start-Sleep 2
+$search = Open
+Check 'Win+S does not open Typt' (-not $search)
+Key 0x1B; Start-Sleep 1; Key 0x1B; Start-Sleep 1
+With 0x5B 0x56; Start-Sleep 1; $took = Open
 if ($took) { Shot winv; Say '{ESC}' 600; Say '{ESC}' 600 } else { Key 0x1B; Start-Sleep 1 }
 Start-Process $exe -ArgumentList '--default', 'off' -Wait
 Start-Sleep 2

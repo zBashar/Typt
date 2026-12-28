@@ -14,14 +14,14 @@ start = yes
 # Where the settings are. They stay through updates and removal, unless the person asks otherwise.
 settings = %LOCALAPPDATA%\Typt
 # A second box in the installer, at a first installing only. Ticked, Typt is run once with "default on", unticked with
-# "default off": Win+V and Win+S then open Typt, or stay with Windows.
-default = Use Typt for Win+V and Win+S
-default ar = استخدام Typt للمفتاحين Win+V و Win+S
+# "default off": Win+V then opens Typt's clipboard history, or stays with Windows.
+default = Open my clipboard history with Win+V
+default ar = فتح سجل الحافظة بالمفتاحين Win+V
 default on = --default on
 default off = --default off
 # Typt is started once with this before it is removed: Windows gets its keys back.
 before removal = --default off
-removed = Win+V and Win+S belong to Windows again after you sign in.
-removed ar = يعود المفتاحان Win+V و Win+S إلى Windows بعد تسجيل الدخول من جديد.
+removed = Win+V belongs to Windows again after you sign in.
+removed ar = يعود المفتاحان Win+V إلى Windows بعد تسجيل الدخول من جديد.
 # Where newer versions come from. The updater asks nowhere else.
 releases = https://github.com/zBashar/Typt/releases

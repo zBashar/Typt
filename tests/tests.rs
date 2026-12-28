@@ -370,10 +370,10 @@ fn main() {
     {
         let advanced = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
         let before = reg_text(advanced, "DisabledHotkeys");
-        reg_write(advanced, "DisabledHotkeys", "X");
+        reg_write(advanced, "DisabledHotkeys", "XS");
         typt::bar::windows_keys(true);
         typt::bar::windows_keys(true);
-        check("Windows is told to leave Win+V and Win+S alone, once", reg_text(advanced, "DisabledHotkeys").as_deref() == Some("XVS") && settings::get().windows);
+        check("Windows is told to leave Win+V alone, once, and gets Win+S back", reg_text(advanced, "DisabledHotkeys").as_deref() == Some("XV") && settings::get().windows);
         typt::bar::windows_keys(false);
         check("and gets them back, with what the person had switched off themselves", reg_text(advanced, "DisabledHotkeys").as_deref() == Some("X") && !settings::get().windows);
         reg_remove(advanced, "DisabledHotkeys");
