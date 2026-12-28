@@ -18,6 +18,7 @@ public static class W {
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
  [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h,int id,uint m,uint k);
  [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h,int id);
+ [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -215,6 +216,20 @@ Check 'and closes it' (-not (Open))
 [void][W]::UnregisterHotKey([IntPtr]::Zero, 77); Start-Sleep 5
 Hot
 Check 'it still opens once the other program let go' (Open)
+Hot
+
+# 6  the running copy hangs: opening Typt again, as from the Windows menu, ends with a bar all the same
+$stuck = Owner
+[void][W]::NtSuspendProcess((Get-Process -Id $stuck).Handle)
+Start-Process "$k\Typt.exe"
+Check 'opening Typt again replaces a copy that hangs' (Until 60 { (Bar) -ne [IntPtr]::Zero -and (Owner) -ne $stuck })
+Check 'and its bar is open' (Until 30 { Open })
+Check 'the copy that hung is gone' ($null -eq (Get-Process -Id $stuck -ErrorAction SilentlyContinue))
+Say '{ESC}' 600; Say '{ESC}' 600
+# and a copy that is fine just opens its bar
+$fine = Owner
+Start-Process "$k\Typt.exe"; Start-Sleep 3
+Check 'opening Typt again shows the bar of the copy that runs' ((Open) -and (Owner) -eq $fine)
 if ((Bar) -ne [IntPtr]::Zero) { Stop-Process -Id (Owner) -Force }
 
 "$failed failed"

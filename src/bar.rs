@@ -1321,6 +1321,27 @@ fn on_timer(which: usize) {
     }
 }
 
+/// Ends every other running copy of this program's file name.
+fn end_others() {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    unsafe {
+        let name = own_path().rsplit('\\').next().unwrap_or("Typt.exe").to_lowercase();
+        let Ok(all) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return };
+        let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(all, &mut p).is_ok();
+        while more {
+            if p.th32ProcessID != GetCurrentProcessId() && text(&p.szExeFile).to_lowercase() == name {
+                if let Ok(process) = OpenProcess(PROCESS_TERMINATE, false, p.th32ProcessID) {
+                    _ = TerminateProcess(process, 1);
+                    _ = CloseHandle(process);
+                }
+            }
+            more = Process32NextW(all, &mut p).is_ok();
+        }
+        _ = CloseHandle(all);
+    }
+}
+
 pub fn run() {
     unsafe {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -1345,14 +1366,36 @@ pub fn run() {
                     WaitForSingleObject(one, 10000);
                 }
             } else {
-                // the copy that runs already opens its bar
-                if let Ok(other) = FindWindowW(CLASS, PCWSTR::null()) {
-                    let mut id = 0;
-                    GetWindowThreadProcessId(other, Some(&mut id));
-                    _ = AllowSetForegroundWindow(id);
-                    _ = PostMessageW(Some(other), WM_OPEN, WPARAM((first == "settings") as usize), LPARAM(0));
+                // The copy that runs opens its bar. Opening Typt again is what people do when it does not answer, so
+                // this must always end with a bar: a copy that hangs, or that has no window any more, is ended and
+                // this one takes its place.
+                let mut alive = false;
+                for _ in 0..16 {
+                    if let Ok(other) = FindWindowW(CLASS, PCWSTR::null()) {
+                        let mut answer = 0usize;
+                        alive = SendMessageTimeoutW(other, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 3000, Some(&mut answer)).0 != 0;
+                        if alive {
+                            let mut id = 0;
+                            GetWindowThreadProcessId(other, Some(&mut id));
+                            _ = AllowSetForegroundWindow(id);
+                            if !hidden {
+                                _ = PostMessageW(Some(other), WM_OPEN, WPARAM((first == "settings") as usize), LPARAM(0));
+                            }
+                        }
+                        break;
+                    }
+                    // no window yet: it may be starting this very moment, or leaving
+                    if one.as_ref().is_ok_and(|one| WaitForSingleObject(*one, 500) != WAIT_TIMEOUT) {
+                        break;
+                    }
                 }
-                return;
+                if alive {
+                    return;
+                }
+                end_others();
+                if let Ok(one) = one {
+                    WaitForSingleObject(one, 5000);
+                }
             }
         }
         if rename::take_new_name(hidden) {
