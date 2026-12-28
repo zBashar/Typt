@@ -68,7 +68,7 @@ $new = (Resolve-Path build\Typt.exe).Path
 $local = $env:LOCALAPPDATA
 $env:KASHKOOL_STYLE = "$env:TEMP\typt shared style"; Remove-Item $env:KASHKOOL_STYLE -Recurse -Force -ErrorAction SilentlyContinue   # never someone's own shared style
 $home2 = "$env:TEMP\typt try"; Remove-Item $home2 -Recurse -Force -ErrorAction SilentlyContinue; mkdir $home2 | Out-Null
-$files = 'C:\Clients\Masheed\Posts'; mkdir $files -Force | Out-Null
+$files = 'C:\Clients\Dune\Posts'; mkdir $files -Force | Out-Null
 $picture = New-Object Drawing.Bitmap 1600, 900; [Drawing.Graphics]::FromImage($picture).Clear([Drawing.Color]::OrangeRed); $picture.Save("$files\Photo day.png")
 
 # 1  the C++ version, as people have it now. Its folder still has the name from before Typt, so that move is tried too.
@@ -151,14 +151,18 @@ Say 'photo day' 2000
 Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
 if (-not (Open)) { Hot }
 Ctl 0xBC; Start-Sleep 1; Shot settings
-# the styles of the kit: Enter on the row shows all eight, and the arrows go among them
+# the styles of the kit: Enter on the line shows all eight. Moving onto one tries it on, Enter takes it, Ctrl+Z brings the last one back
 Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500; Shot style-choose
-Say '{DOWN}' 500; Say '{ENTER}' 1500; Shot style-chosen
+Say '{RIGHT}' 1500; Shot style-tried
+Check 'a style only tried on is not chosen' ((Get-Content "$data\settings.ini" -Raw) -notmatch 'kit_style=Mac')
+Say '{ENTER}' 1500; Shot style-chosen
 $ini = Get-Content "$data\settings.ini" -Raw
 Check 'a style chosen here is its own' ($ini -match 'kit_style=Mac' -and $ini -match 'kit_style_follow=0')
-Say '{RIGHT}' 500; Say '{ENTER}' 1500
+Say '^z' 1500
+Check 'and undo brings back the one before' ((Get-Content "$data\settings.ini" -Raw) -notmatch 'kit_style=Mac')
+Say '{RIGHT}{RIGHT}' 1000; Say '{ENTER}' 1500
 # Make it universal: the file the tools share names Typt's style
-Say '{DOWN}{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500
+Say '{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 1500
 $shared = Get-Content "$env:KASHKOOL_STYLE\style.txt" -Raw -ErrorAction SilentlyContinue
 "Shared: $shared"
 Check 'made universal, the shared style is Typt''s' ($shared -match 'look=Liquid Glass' -and $shared -match 'by=Typt')

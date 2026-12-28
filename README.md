@@ -11,7 +11,7 @@
 
 Typt is a launcher for Windows: one small bar that opens with Shift+Space, wherever you are. Type a few letters, press Enter, and you are there. It does the job of the search in the Start menu, only faster and with far more in it, and if you want it can also answer Win+S and Win+V in place of Windows. It is free and asks for no account.
 
-**Apps, files and windows.** Typt opens your apps and finds files and folders on every drive. It keeps its own list of names, so nothing waits for Windows to index anything, and a few words such as "masheed logo" are enough. What you open most comes first. It also lists the windows that are open, so typing a name takes you straight to one.
+**Apps, files and windows.** Typt opens your apps and finds files and folders on every drive. It keeps its own list of names, so nothing waits for Windows to index anything, and a few words such as "dune logo" are enough. What you open most comes first. It also lists the windows that are open, so typing a name takes you straight to one.
 
 **Your clipboard and your words.** Typt remembers what you copied: text, colours, pictures and files. Search the history and press Enter to paste into the window you came from. Save a reply, a link or a prompt under a short word and paste it the same way. Ctrl+K on a file copies it or its path, and resizes or converts a picture without opening anything. The history stays on your PC, and what looks like a password is skipped.
 
@@ -30,14 +30,14 @@ To remove it: Settings > Apps > Installed apps. Prefer no installer? **Typt.exe*
 
 | | |
 | --- | --- |
-| <img src="docs/search.jpg" alt="The bar with results for photo: apps, logos, a file and a tool"><br>**One search for everything.** Your apps first, then files, tools, icons, logos and emoji. | <img src="docs/files.jpg" alt="Two files found for the words masheed logo"><br>**Files on every drive.** A few words of the name are enough, and what you open most comes first. |
+| <img src="docs/search.jpg" alt="The bar with results for photo: apps, logos, a file and a tool"><br>**One search for everything.** Your apps first, then files, tools, icons, logos and emoji. | <img src="docs/files.jpg" alt="Two files found for the words dune logo"><br>**Files on every drive.** A few words of the name are enough, and what you open most comes first. |
 | <img src="docs/clipboard.jpg" alt="The clipboard history: a colour, a picture, a text, a file and a link"><br>**Clipboard history.** Text, colours, pictures and files you copied. Enter pastes one into the window you came from. | <img src="docs/actions.jpg" alt="The actions for a file: open, show in folder, copy path, copy file"><br>**Actions with Ctrl+K.** Copy a file or its path, and resize or convert a picture without opening anything. |
 | <img src="docs/texts.jpg" alt="A text shortcut called thanks, ready to paste"><br>**Text shortcuts.** Save a reply, a link or a prompt under a short word, and paste it with Enter. | <img src="docs/start.jpg" alt="The bar before typing, with Snipt's commands and a list of tools"><br>**Tools in their own window.** Compress a picture, make a QR code, merge PDFs, and hundreds more from Kashkool. |
 | <img src="docs/answers.jpg" alt="25 cm in inches, answered in the bar"><br>**Answers as you type.** Sums, percentages, lengths, weights, temperatures and file sizes. | <img src="docs/colour.jpg" alt="A colour code with its swatch, RGB and HSL values"><br>**Colours too.** Type a hex code to see it, then copy it as hex or RGB. |
 | <img src="docs/arabic.jpg" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.jpg" alt="The bar in dark mode without glass, black with green"><br>**Solid if you prefer.** Black with green, or light with orange, with nothing showing through. |
 | <img src="docs/clear.jpg" alt="The bar as clear glass, the desktop showing through strongly"><br>**Glass, frosted or clear.** The desktop shows through the bar; clear glass tints it less. | <img src="docs/light.jpg" alt="The bar as light glass"><br>**Light glass too.** The same glass in the light look. |
 
-- **Every drive:** Typt keeps its own list of your files and folders, so nothing has to be changed in Windows. Several words work too, such as `masheed logo`
+- **Every drive:** Typt keeps its own list of your files and folders, so nothing has to be changed in Windows. Several words work too, such as `dune logo`
 - **The whole system:** type `'` first, such as `'hosts`, to search every file, folder and app, also inside Windows, programs and their settings. On an Arabic keyboard the same key types ط: press it twice.
 - **Wrong keyboard?** Type with the keyboard still in Arabic, or in English, and Typt reads the same keys in the other one
 - **It learns you:** what you open most, and what you type to get it, comes first

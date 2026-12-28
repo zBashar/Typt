@@ -31,8 +31,9 @@ fn shape(s: Shape) -> &'static str {
     }
 }
 
-/// What the page needs to wear the style and to offer the others: one message.
-pub fn message(own: &Own, t: &Tints, windows_dark: bool) -> String {
+/// What the page needs to wear the style and to offer the others: one message. `chosen`: the style that stays when
+/// the one worn is only tried on; `back`: the one an undo returns to, or nothing.
+pub fn message(own: &Own, t: &Tints, windows_dark: bool, chosen: &str, back: &str) -> String {
     let solid = |rgb: u32| Tint { rgb, a: 1. };
     let none = Tint { rgb: 0, a: 0. };
     let ink = if t.dark { 0xFFFFFF } else { 0 };
@@ -95,7 +96,7 @@ pub fn message(own: &Own, t: &Tints, windows_dark: bool) -> String {
     let colour = own.colour.map(|c| format!("#{c:06X}")).unwrap_or_default();
     // `tone` and `tones` are for a page from before the wheel
     format!(
-        "{{\"type\":\"style\",\"look\":\"{}\",\"shape\":\"{}\",\"r\":{panel},\"tone\":0,\"tones\":[\"\"],\"colour\":\"{colour}\",\"worn\":\"#{:06X}\",\"shade\":\"{shade}\",\"dark\":{},\"follow\":{},\"flat\":{flat},\"glass\":{},\"lens\":{},\"looks\":[{}],\"cards\":[{}],\"vars\":{{{}{sizes}}}}}",
+        "{{\"type\":\"style\",\"look\":\"{}\",\"chosen\":\"{chosen}\",\"back\":\"{back}\",\"shape\":\"{}\",\"r\":{panel},\"tone\":0,\"tones\":[\"\"],\"colour\":\"{colour}\",\"worn\":\"#{:06X}\",\"shade\":\"{shade}\",\"dark\":{},\"follow\":{},\"flat\":{flat},\"glass\":{},\"lens\":{},\"looks\":[{}],\"cards\":[{}],\"vars\":{{{}{sizes}}}}}",
         style.name,
         shape(style.shape),
         t.accent,
