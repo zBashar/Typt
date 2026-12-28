@@ -4,7 +4,6 @@
 use crate::base::*;
 use crate::kit::{self, Own, Tints};
 use crate::settings;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
@@ -12,8 +11,6 @@ use windows::core::w;
 
 /// When the shared file was last looked at.
 static WRITTEN: AtomicU64 = AtomicU64::new(0);
-/// The colour of the desktop picture, when the program that shared the style knew it.
-static PICTURE: Mutex<Option<u32>> = Mutex::new(None);
 
 fn own() -> Own {
     settings::get().kit
@@ -39,7 +36,7 @@ pub fn look() -> Tints {
     let dark = windows_dark();
     // "Transparency effects" switched off in Windows' settings counts for Typt too
     let see_through = reg_number(THEMES, "EnableTransparency") != Some(0);
-    kit::tints(&own(), dark, accent(), see_through, *PICTURE.lock().unwrap())
+    kit::tints(&own(), dark, accent(), see_through)
 }
 
 /// The colour Windows lays over the blurred desktop behind the bar: alpha, blue, green, red.
@@ -58,7 +55,6 @@ pub fn follow() -> bool {
     if WRITTEN.swap(written, Relaxed) == written {
         return false;
     }
-    *PICTURE.lock().unwrap() = kit::Shared::read().and_then(|s| s.accent);
     let mut own = own();
     if !own.take() {
         return false;
@@ -68,22 +64,22 @@ pub fn follow() -> bool {
     true
 }
 
-/// A style chosen in Typt itself: its name, or a colour beside it, or light and dark.
-pub fn choose(look: Option<&str>, tone: Option<usize>, dark: Option<Option<bool>>) {
+/// A style chosen in Typt itself: its name, or a colour from the wheel (`Some(None)`: the style's own), or light and
+/// dark. `keep`: write it down; not while a colour is still being pulled over the wheel.
+pub fn choose(look: Option<&str>, colour: Option<Option<u32>>, dark: Option<Option<bool>>, keep: bool) {
     let mut own = own();
     let name = look.map(str::to_string).unwrap_or(own.look.clone());
-    // another style starts light or dark as it is meant: some are always one of them
-    let shade = dark.unwrap_or(if look.is_some() { None } else { own.dark });
-    let colour = tone.map_or(own.tone, |t| kit::TONES[t.min(kit::TONES.len() - 1)]);
-    own.chose(&name, colour, shade, false);
+    own.chose(&name, colour.unwrap_or(own.colour), dark.unwrap_or(own.dark), false);
     settings::change(|s| s.kit = own);
-    settings::save();
+    if keep {
+        settings::save();
+    }
 }
 
 /// "Make it universal": Dockt, Kept and Snipt take Typt's style.
 pub fn universal() {
     let mut own = own();
-    own.universal("Typt", *PICTURE.lock().unwrap());
+    own.universal("Typt");
     WRITTEN.store(kit::written(), Relaxed);
     settings::change(|s| s.kit = own);
     settings::save();

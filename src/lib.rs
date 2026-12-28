@@ -10,6 +10,7 @@ pub mod clip;
 pub mod drives;
 pub mod files;
 pub mod glass;
+pub mod colour;
 pub mod kit;
 pub mod lens;
 pub mod pictures;

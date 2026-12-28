@@ -1,4 +1,5 @@
-//! Liquid glass behind the bar. Windows can blur what is behind a window, but not bend it, so for this one style Typt
+//! Liquid and frosted glass behind the bar. Windows can blur what is behind a window, but not bend it, nor
+//! give it a grain or rounder corners than its own, so for these two styles Typt
 //! looks at the screen just before the bar comes, and draws the sheet itself (`lens.rs`) for every size the bar has
 //! while it opens. The picture stays in memory, only for as long as the bar needs it, and is never kept or sent.
 //! What moves behind the open bar is therefore seen as it was when the bar came.
@@ -13,19 +14,21 @@ struct Shot {
     scale: f32,
     px: Vec<u32>,
     behind: Option<Behind>,
-    /// The size and place that is on the screen now, and whether it is dark.
-    drawn: Option<(RECT, bool)>,
+    /// The size and place that is on the screen now, and what the pane is made of.
+    drawn: Option<(RECT, u32)>,
+    /// The whole of it as frosted glass, and for which colours that was made.
+    milk: Option<(u32, Vec<u32>)>,
 }
 static SHOT: Mutex<Option<Shot>> = Mutex::new(None);
 
-/// Is the chosen style the one of liquid glass, and may windows be seen through?
+/// Is the chosen style one that is drawn here, and may windows be seen through?
 pub fn on() -> bool {
     let t = crate::style::look();
-    t.glass && t.back == 8
+    t.glass && (t.back == 8 || t.back == 4)
 }
 
 pub fn round(scale: f32) -> f32 {
-    crate::kit::PANEL * scale
+    crate::style::look().panel_radius * scale
 }
 
 /// A picture `w` by `h` in memory that Windows can draw into, handed to `with` together with its pixels.
@@ -63,7 +66,99 @@ pub fn look(at: &RECT, scale: f32) {
         });
         ReleaseDC(None, screen);
     }
-    *SHOT.lock().unwrap() = if px.is_empty() { None } else { Some(Shot { at: *at, scale, px, behind: None, drawn: None }) };
+    *SHOT.lock().unwrap() = if px.is_empty() { None } else { Some(Shot { at: *at, scale, px, behind: None, drawn: None, milk: None }) };
+}
+
+/// Frosted glass: what is behind, far out of focus, under the pane of the style and with its grain.
+fn frost(px: &[u32], w: usize, h: usize, scale: f32, look: &crate::kit::Tints) -> Vec<u32> {
+    // a quarter of the size is plenty for what is out of focus
+    const SMALL: usize = 4;
+    let (sw, sh) = (w.div_ceil(SMALL), h.div_ceil(SMALL));
+    let mut small = vec![[0f32; 3]; sw * sh];
+    for (i, to) in small.iter_mut().enumerate() {
+        let (x0, y0) = (i % sw * SMALL, i / sw * SMALL);
+        let mut n = 0.;
+        for y in y0..(y0 + SMALL).min(h) {
+            for x in x0..(x0 + SMALL).min(w) {
+                let p = px[y * w + x];
+                for (c, to) in to.iter_mut().enumerate() {
+                    *to += (p >> (16 - 8 * c) & 255) as f32;
+                }
+                n += 1.;
+            }
+        }
+        *to = to.map(|c| c / n);
+    }
+    // three passes each way come close to the soft blur of a lens
+    let reach = ((crate::kit::BLUR as f32 * scale / 7.).round() as usize).max(1);
+    let pass = |from: &[[f32; 3]], w: usize, h: usize| {
+        // blurs along the rows and hands the picture back turned, so that two passes do both ways
+        let mut to = vec![[0f32; 3]; w * h];
+        for y in 0..h {
+            let row = &from[y * w..(y + 1) * w];
+            let at = |x: isize| row[x.clamp(0, w as isize - 1) as usize];
+            let mut sum = [0f32; 3];
+            for x in -(reach as isize)..=reach as isize {
+                (0..3).for_each(|c| sum[c] += at(x)[c]);
+            }
+            for x in 0..w as isize {
+                to[x as usize * h + y] = sum.map(|c| c / (2 * reach + 1) as f32);
+                (0..3).for_each(|c| sum[c] += at(x + reach as isize + 1)[c] - at(x - reach as isize)[c]);
+            }
+        }
+        to
+    };
+    for _ in 0..3 {
+        small = pass(&pass(&small, sw, sh), sh, sw);
+    }
+    let veils: Vec<f32> = (0..=256).map(|v: u32| look.veil(v.min(255) * 0x010101)).collect();
+    let pane = [16, 8, 0].map(|s| (look.pane.rgb >> s & 255) as f32);
+    for p in &mut small {
+        let grey = p[0] * 0.3 + p[1] * 0.59 + p[2] * 0.11;
+        let much = veils[grey as usize] + (veils[grey as usize + 1] - veils[grey as usize]) * grey.fract();
+        for c in 0..3 {
+            let vivid = (grey + (p[c] - grey) * crate::kit::VIVID).clamp(0., 255.);
+            p[c] = vivid + (pane[c] - vivid) * much;
+        }
+    }
+    let grain = crate::kit::STYLES.iter().find(|s| s.back == 4).map_or(0., |s| s.grain);
+    let speck = scale.round().max(1.) as u32;
+    let mut out = Vec::with_capacity(w * h);
+    for y in 0..h {
+        let fy = ((y as f32 + 0.5) / SMALL as f32 - 0.5).clamp(0., sh as f32 - 1.);
+        let (y0, y1) = (fy as usize * sw, (fy as usize + 1).min(sh - 1) * sw);
+        for x in 0..w {
+            let fx = ((x as f32 + 0.5) / SMALL as f32 - 0.5).clamp(0., sw as f32 - 1.);
+            let (x0, x1) = (fx as usize, (fx as usize + 1).min(sw - 1));
+            let (tx, ty) = (fx.fract(), fy.fract());
+            let speck = crate::kit::grain(x as u32 / speck, y as u32 / speck, grain) as f32;
+            let mut p = 0;
+            for c in 0..3 {
+                let top = small[y0 + x0][c] * (1. - tx) + small[y0 + x1][c] * tx;
+                let low = small[y1 + x0][c] * (1. - tx) + small[y1 + x1][c] * tx;
+                p = p << 8 | (top * (1. - ty) + low * ty + speck).round().clamp(0., 255.) as u32;
+            }
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// The piece of `all` at `from`, with round corners and nothing outside them.
+fn cut_from(all: &[u32], w: usize, h: usize, from: (i32, i32), size: (usize, usize), round: f32) -> Vec<u32> {
+    let mut out = Vec::with_capacity(size.0 * size.1);
+    let round = round.min(size.1 as f32 / 2.);
+    for y in 0..size.1 {
+        for x in 0..size.0 {
+            let at = ((from.0 + x as i32).clamp(0, w as i32 - 1) as usize, (from.1 + y as i32).clamp(0, h as i32 - 1) as usize);
+            let p = all[at.1 * w + at.0];
+            let near = |v: usize, all: usize| (round - 0.5 - (v.min(all - 1 - v) as f32)).max(0.);
+            let a = (round + 0.5 - near(x, size.0).hypot(near(y, size.1))).clamp(0., 1.);
+            let part = |s: u32| (((p >> s & 255) as f32 * a).round() as u32) << s;
+            out.push(((a * 255.).round() as u32) << 24 | part(16) | part(8) | part(0));
+        }
+    }
+    out
 }
 
 /// Puts the sheet at `r` on the screen, in the window `back`. False when the screen could not be looked at.
@@ -75,15 +170,22 @@ pub fn show(back: HWND, r: &RECT) -> bool {
         return false;
     }
     let look = crate::style::look();
-    if shot.drawn == Some((*r, look.dark)) {
+    let made = (look.back as u32) << 24 ^ look.pane.rgb;
+    if shot.drawn == Some((*r, made)) {
         return true;
     }
-    if shot.behind.is_none() {
-        let (w, h) = ((shot.at.right - shot.at.left) as usize, (shot.at.bottom - shot.at.top) as usize);
-        shot.behind = Some(Behind::new(std::mem::take(&mut shot.px), w, h, shot.scale));
-    }
-    let Some(behind) = &shot.behind else { return false };
-    let sheet = behind.sheet((r.left - shot.at.left, r.top - shot.at.top), (w as usize, h as usize), round(shot.scale), &look, false);
+    let (all_w, all_h) = ((shot.at.right - shot.at.left) as usize, (shot.at.bottom - shot.at.top) as usize);
+    let from = (r.left - shot.at.left, r.top - shot.at.top);
+    let sheet = if look.back == 4 {
+        if shot.milk.as_ref().is_none_or(|m| m.0 != made) {
+            shot.milk = Some((made, frost(&shot.px, all_w, all_h, shot.scale, &look)));
+        }
+        let Some((_, milk)) = &shot.milk else { return false };
+        cut_from(milk, all_w, all_h, from, (w as usize, h as usize), round(shot.scale))
+    } else {
+        let behind = shot.behind.get_or_insert_with(|| Behind::new(shot.px.clone(), all_w, all_h, shot.scale));
+        behind.sheet(from, (w as usize, h as usize), round(shot.scale), &look, false)
+    };
     let mut done = false;
     unsafe {
         canvas(w, h, |dc, bits| {
@@ -94,7 +196,7 @@ pub fn show(back: HWND, r: &RECT) -> bool {
         });
     }
     if done {
-        shot.drawn = Some((*r, look.dark));
+        shot.drawn = Some((*r, made));
     }
     done
 }
@@ -124,7 +226,13 @@ pub fn own(back: HWND, own: bool) {
 
 /// The outline of the sheet, for the window with the page: clicks beside it reach what is behind.
 pub fn outline(top: i32, width: i32, height: i32, scale: f32) -> HRGN {
-    let cut = lens::cut(width.max(0) as usize, height.max(0) as usize, round(scale));
+    let round = round(scale).min(height as f32 / 2.);
+    let cut: Vec<usize> = if crate::style::look().back == 8 {
+        lens::cut(width.max(0) as usize, height.max(0) as usize, round)
+    } else {
+        let deep = |y: i32| (round - (y.min(height - 1 - y) as f32 + 0.5)).max(0.);
+        (0..height.max(0)).map(|y| (round - (round * round - deep(y).powi(2)).max(0.).sqrt()) as usize).collect()
+    };
     unsafe {
         let all = CreateRectRgn(0, 0, 0, 0);
         let mut y = 0;

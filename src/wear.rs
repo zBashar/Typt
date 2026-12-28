@@ -2,11 +2,11 @@
 //! anywhere, also where there is no Windows.
 use crate::kit::{self, Own, Shape, Tint, Tints};
 
-/// The colour Windows lays over the blurred desktop behind the bar: alpha, blue, green, red.
+/// The colour Windows lays over the blurred desktop behind the bar: alpha, blue, green, red. One flat colour for
+/// whatever may be there, so as much of it as the words need over the worst.
 pub fn pane(t: &Tints) -> u32 {
-    let much = (t.pane.a.max(0.45) * 255.).round() as u32;
-    let c = t.pane.rgb;
-    much << 24 | (c & 255) << 16 | (c & 0xFF00) | c >> 16
+    let c = crate::lens::flat(t);
+    ((c.a * 255.).round() as u32) << 24 | (c.rgb & 255) << 16 | (c.rgb & 0xFF00) | c.rgb >> 16
 }
 
 fn css(c: Tint) -> String {
@@ -17,66 +17,94 @@ fn css(c: Tint) -> String {
     }
 }
 
-/// What the page needs to wear the style and to offer the others: one message. `windows_dark`: a style that is chosen
-/// starts light or dark as it is meant, and most go with Windows.
+/// The name of a shape as the page knows it.
+fn shape(s: Shape) -> &'static str {
+    match s {
+        Shape::Windows => "windows",
+        Shape::Mac => "mac",
+        Shape::Liquid => "liquid",
+        Shape::Aero => "aero",
+        Shape::Clear => "clear",
+        Shape::Linux => "linux",
+        Shape::Kashkool => "kashkool",
+        Shape::Frosted => "frosted",
+    }
+}
+
+/// What the page needs to wear the style and to offer the others: one message.
 pub fn message(own: &Own, t: &Tints, windows_dark: bool) -> String {
     let solid = |rgb: u32| Tint { rgb, a: 1. };
+    let none = Tint { rgb: 0, a: 0. };
     let ink = if t.dark { 0xFFFFFF } else { 0 };
     let of_ink = |a: f32| Tint { rgb: ink, a };
     let flat = t.shape == Shape::Kashkool;
-    // what the words stand on, as one solid colour
-    let under = if t.glass { t.ground } else { t.sheet };
-    let mut vars = vec![
-        ("--bg", solid(if t.glass { t.ground } else { t.base })),
+    let style = own.style();
+    // what the rows are read on, as one solid colour
+    let under = t.under();
+    let vars = [
+        ("--bg", solid(t.base)),
         ("--panel", solid(under)),
         ("--raise", solid(of_ink(0.11).over(under))),
         ("--ink", solid(t.text.over(under))),
         ("--muted", if t.glass { t.dim } else { solid(t.dim.over(under)) }),
         ("--accent", solid(t.accent)),
         ("--accent-ink", solid(t.on_accent)),
-        ("--hair", of_ink(if flat { 0.2 } else { 0.14 })),
+        ("--accent-edge", solid(t.accent_edge)),
+        ("--accent-text", solid(t.accent_text)),
+        ("--hair", t.field_line),
+        ("--edge", if t.back == 8 { none } else { t.panel_line }),
+        ("--line", if flat { solid(t.line.over(under)) } else { t.line }),
+        ("--fill", t.card),
+        ("--field", t.field),
+        ("--lit", t.hover),
+        ("--press", t.press),
+        ("--sel", t.selected),
+        ("--on-sel", solid(t.on_selected)),
+        // the ground of the bar: the program lays the glass, the page only what is solid
+        ("--veil", if t.glass { none } else { solid(t.sheet) }),
+        ("--page", t.page),
+        ("--film", t.film),
+        ("--title", t.title),
+        ("--stripe", t.stripe),
+        ("--grid", t.grid),
     ];
-    if !flat {
-        vars.extend([
-            ("--edge", if t.glass { t.panel_line } else { of_ink(0.14) }),
-            ("--line", of_ink(if t.dark { 0.1 } else { 0.12 })),
-            ("--fill", of_ink(if t.dark { 0.08 } else { 0.06 })),
-            // Windows lays most of the pane's colour over the desktop; the page adds the rest
-            ("--veil", if t.glass { Tint { rgb: t.pane.rgb, a: 0.2 } } else { solid(t.sheet) }),
-        ]);
-    }
-    // liquid glass is drawn by the program, edge and all: the page lays nothing over it but shades and light
-    let lens = t.glass && t.back == 8;
-    if lens {
-        let none = Tint { rgb: 0, a: 0. };
-        vars.extend([("--edge", none), ("--veil", none), ("--line", t.line), ("--fill", t.card), ("--lit", t.hover), ("--press", t.press)]);
-        let mut seen = std::collections::HashSet::new();
-        vars = vars.into_iter().rev().filter(|v| seen.insert(v.0)).collect();
-        vars.reverse();
-    }
     let vars: Vec<String> = vars.iter().map(|(name, c)| format!("\"{name}\":\"{}\"", css(*c))).collect();
-    let sizes = if flat { String::new() } else { format!(",\"--r1\":\"{}px\",\"--r2\":\"{}px\"", kit::CHIP, t.radius.clamp(4., 12.)) };
+    let [panel, row, card] = style.corners;
+    let sizes = format!(",\"--r1\":\"{}px\",\"--r2\":\"{row}px\",\"--r3\":\"{card}px\"", row.min(6.));
     let looks: Vec<String> = kit::STYLES.iter().map(|s| format!("\"{}\"", s.name)).collect();
-    // a little picture of each style for choosing: its ground, its main colour and its words
+    // a little picture of each style for choosing: its ground, colour, words and line, its corners and its shape
     let cards: Vec<String> = kit::STYLES
         .iter()
         .map(|s| {
-            let t = kit::tints(&Own { look: s.name.into(), dark: None, ..Own::default() }, windows_dark, (0x005FB8, 0x60CDFF), true, None);
-            format!("[\"#{:06X}\",\"#{:06X}\",\"#{:06X}\"]", if t.glass { t.ground } else { t.sheet }, t.accent, t.text.over(if t.glass { t.ground } else { t.sheet }))
+            let t = kit::tints(&Own { look: s.name.into(), ..own.clone() }, windows_dark, (0x005FB8, 0x60CDFF), true);
+            let under = t.under();
+            format!(
+                "[\"#{under:06X}\",\"#{:06X}\",\"#{:06X}\",\"#{:06X}\",{},{},\"{}\",\"#{:06X}\",\"#{:06X}\"]",
+                t.accent,
+                t.text.over(under),
+                t.panel_line.over(under),
+                s.corners[0].min(15.),
+                s.edge,
+                shape(s.shape),
+                t.sheet,
+                t.accent_edge
+            )
         })
         .collect();
-    let tones: Vec<String> = kit::TONES.iter().map(|p| if *p == 0 { "\"\"".to_string() } else { format!("\"#{:06X}\"", kit::PALETTES[*p].1[if t.dark { 5 } else { 4 }]) }).collect();
     let shade = match own.dark { None => "auto", Some(true) => "dark", Some(false) => "light" };
+    let colour = own.colour.map(|c| format!("#{c:06X}")).unwrap_or_default();
+    // `tone` and `tones` are for a page from before the wheel
     format!(
-        "{{\"type\":\"style\",\"look\":\"{}\",\"tone\":{},\"shade\":\"{shade}\",\"dark\":{},\"follow\":{},\"flat\":{flat},\"glass\":{},\"lens\":{lens},\"looks\":[{}],\"cards\":[{}],\"tones\":[{}],\"vars\":{{{}{sizes}}}}}",
-        own.style().name,
-        kit::TONES.iter().position(|p| *p == own.tone).unwrap_or(0),
+        "{{\"type\":\"style\",\"look\":\"{}\",\"shape\":\"{}\",\"r\":{panel},\"tone\":0,\"tones\":[\"\"],\"colour\":\"{colour}\",\"worn\":\"#{:06X}\",\"shade\":\"{shade}\",\"dark\":{},\"follow\":{},\"flat\":{flat},\"glass\":{},\"lens\":{},\"looks\":[{}],\"cards\":[{}],\"vars\":{{{}{sizes}}}}}",
+        style.name,
+        shape(style.shape),
+        t.accent,
         t.dark,
         own.follow,
-        t.glass,
+        t.glass && t.back != 5,
+        t.glass && t.back == 8,
         looks.join(","),
         cards.join(","),
-        tones.join(","),
         vars.join(",")
     )
 }

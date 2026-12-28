@@ -262,7 +262,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":10,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":11,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -349,8 +349,10 @@ pub fn place(screen: &RECT, work: &RECT) -> RECT {
 fn wear() {
     let look = crate::style::look();
     DARK.store(look.dark, Relaxed);
-    FROST.store(look.glass as i32, Relaxed);
-    let on = look.glass && frost();
+    // Clear has no pane at all: the desktop behind it stays as it is
+    let pane = look.glass && look.back != 5;
+    FROST.store(pane as i32, Relaxed);
+    let on = pane && frost();
     if !on {
         FROST.store(0, Relaxed);
         frost(); // takes the pane away
@@ -897,13 +899,18 @@ pub fn message(text: &str) {
         }
         // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
         // the styles of the kit. Alone: the page asks what to wear. With a name: that style was chosen here.
-        "style" | "tone" | "shade" | "universal" => {
+        "style" | "tone" | "colour" | "shade" | "universal" => {
             KIT.store(true, Relaxed);
             match (parts[0].as_str(), arg(1).as_str()) {
                 ("style", "") => _ = crate::style::follow(),
-                ("style", name) => crate::style::choose(Some(name), None, None),
-                ("tone", _) => crate::style::choose(None, Some(int(1).max(0) as usize), None),
-                ("shade", how) => crate::style::choose(None, None, Some(match how { "dark" => Some(true), "light" => Some(false), _ => None })),
+                ("style", name) => crate::style::choose(Some(name), None, None, true),
+                ("tone", _) => {} // a page from before the wheel
+                ("colour", which) => {
+                    let which = which.trim_start_matches('#');
+                    let colour = u32::from_str_radix(which, 16).ok().filter(|c| which.len() == 6 && *c <= 0xFFFFFF);
+                    crate::style::choose(None, Some(colour), None, int(2) != 0)
+                }
+                ("shade", how) => crate::style::choose(None, None, Some(match how { "dark" => Some(true), "light" => Some(false), _ => None }), true),
                 _ => crate::style::universal(),
             }
             wear();
