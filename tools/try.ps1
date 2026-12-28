@@ -167,7 +167,7 @@ $shared = Get-Content "$env:KASHKOOL_STYLE\style.txt" -Raw -ErrorAction Silently
 "Shared: $shared"
 Check 'made universal, the shared style is Typt''s' ($shared -match 'look=Liquid Glass' -and $shared -match 'by=Typt')
 Check 'and Typt goes with it again' ((Get-Content "$data\settings.ini" -Raw) -match 'kit_style_follow=1')
-Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600
+Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600; Say '{ESC}' 600 # the page, the settings, the words, the bar
 # another tool makes its style universal: Typt wears it the next time it opens
 "look=Kashkool`r`ntone=0`r`ndark=0`r`naccent=`r`nstamp=4102444800`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii
 Start-Sleep 1; Hot; Start-Sleep 1; Shot style-kashkool
