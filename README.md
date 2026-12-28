@@ -1,27 +1,41 @@
 # Typt
 
-<img src="docs/banner.png" alt="Typt: apps, files, icons, logos, sums and hundreds of tools, one shortcut away">
+<img src="docs/banner.jpg" alt="Typt: apps, files, icons, logos, sums and hundreds of tools, one shortcut away">
 
 **Press Shift+Space and type.** Typt opens your apps, finds your files on every drive, remembers what you copied, copies icons and logos, does sums, and opens any
-[Kashkool](https://astonishing-rugelach-2c60c1.netlify.app) tool in a window of its own. One 0.6 MB file. No installer, no account.
+[Kashkool](https://astonishing-rugelach-2c60c1.netlify.app) tool in a window of its own. Written in Rust. One small installer, no account.
 
-[Get it](#get-it) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Updates](#updates) · [Privacy](#privacy) · [Build it](#build-it) · [More tools](#more-tools)
+[What it is](#what-typt-is-and-why-you-would-want-it) · [Get it](#get-it) · [What it does](#what-it-does) · [Shortcuts](#shortcuts) · [Updates](#updates) · [Privacy](#privacy) · [Build it](#build-it) · [More tools](#more-tools)
+
+## What Typt is, and why you would want it
+
+Typt is a launcher for Windows: one small bar that opens with Shift+Space, wherever you are. Type a few letters, press Enter, and you are there. It does the job of the search in the Start menu, only faster and with far more in it, and if you want it can also answer Win+S and Win+V in place of Windows. It is free and asks for no account.
+
+**Apps, files and windows.** Typt opens your apps and finds files and folders on every drive. It keeps its own list of names, so nothing waits for Windows to index anything, and a few words such as "masheed logo" are enough. What you open most comes first. It also lists the windows that are open, so typing a name takes you straight to one.
+
+**Your clipboard and your words.** Typt remembers what you copied: text, colours, pictures and files. Search the history and press Enter to paste into the window you came from. Save a reply, a link or a prompt under a short word and paste it the same way. Ctrl+K on a file copies it or its path, and resizes or converts a picture without opening anything. The history stays on your PC, and what looks like a password is skipped.
+
+**Made for design work.** More than 130,000 icons and 8,600 brand logos are one search away, to copy as SVG or PNG or to drag straight into your program. Sums, units and colour codes are answered while you type. Every Kashkool tool opens in a window of its own, and Snipt's captures start from the same bar.
 
 ## Get it
 
-1. Download **Typt.exe** from the [latest release](https://github.com/zBashar/Typt/releases/latest) and put it in a folder you will keep.
-2. Open it. Windows may ask first, because the file is not signed: choose **More info**, then **Run anyway**.
-3. Press **Shift+Space**.
+1. Download **Typt-Setup.exe** from the [latest release](https://github.com/zBashar/Typt/releases/latest) and open it.
+2. Windows may ask first, because the file is not signed: choose **More info**, then **Run anyway**, and say yes when it asks for permission to install.
+3. Typt installs like any other app, with a shortcut in the Start menu. The installer file can be deleted afterwards. Press **Shift+Space**.
 
 For Windows 10 and 11, 64-bit. It uses the WebView2 engine that comes with Windows 11, and offers Microsoft's download page if your PC does not have it.
+To remove it: Settings > Apps > Installed apps. Prefer no installer? **Typt.exe** from the same release runs from any folder.
 
 ## What it does
 
 | | |
 | --- | --- |
-| <img src="docs/search.png" alt="The bar with results for photo: an app, logos, tools and icons"><br>**One search for everything.** Your apps first, then files, tools, icons, logos and emoji. | <img src="docs/start.png" alt="The bar before typing, with Snipt's commands and a list of tools"><br>**Tools in their own window.** Compress an image, merge PDFs, make a QR code. Every Kashkool tool is here. |
-| <img src="docs/answers.png" alt="25 cm in inches, answered in the bar"><br>**Answers as you type.** Sums, percentages, lengths, weights, temperatures and file sizes. | <img src="docs/colour.png" alt="A colour code with its swatch, RGB and HSL values"><br>**Colours too.** Type a hex code to see it, then copy it as hex or RGB. |
-| <img src="docs/arabic.png" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.png" alt="The bar in dark mode, black with green"><br>**Light with orange, or black with green.** |
+| <img src="docs/search.jpg" alt="The bar with results for photo: apps, logos, a file and a tool"><br>**One search for everything.** Your apps first, then files, tools, icons, logos and emoji. | <img src="docs/files.jpg" alt="Two files found for the words masheed logo"><br>**Files on every drive.** A few words of the name are enough, and what you open most comes first. |
+| <img src="docs/clipboard.jpg" alt="The clipboard history: a colour, a picture, a text, a file and a link"><br>**Clipboard history.** Text, colours, pictures and files you copied. Enter pastes one into the window you came from. | <img src="docs/actions.jpg" alt="The actions for a file: open, show in folder, copy path, copy file"><br>**Actions with Ctrl+K.** Copy a file or its path, and resize or convert a picture without opening anything. |
+| <img src="docs/texts.jpg" alt="A text shortcut called thanks, ready to paste"><br>**Text shortcuts.** Save a reply, a link or a prompt under a short word, and paste it with Enter. | <img src="docs/start.jpg" alt="The bar before typing, with Snipt's commands and a list of tools"><br>**Tools in their own window.** Compress a picture, make a QR code, merge PDFs, and hundreds more from Kashkool. |
+| <img src="docs/answers.jpg" alt="25 cm in inches, answered in the bar"><br>**Answers as you type.** Sums, percentages, lengths, weights, temperatures and file sizes. | <img src="docs/colour.jpg" alt="A colour code with its swatch, RGB and HSL values"><br>**Colours too.** Type a hex code to see it, then copy it as hex or RGB. |
+| <img src="docs/arabic.jpg" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.jpg" alt="The bar in dark mode without glass, black with green"><br>**Solid if you prefer.** Black with green, or light with orange, with nothing showing through. |
+| <img src="docs/clear.jpg" alt="The bar as clear glass, the desktop showing through strongly"><br>**Glass, frosted or clear.** The desktop shows through the bar; clear glass tints it less. | <img src="docs/light.jpg" alt="The bar as light glass"><br>**Light glass too.** The same glass in the light look. |
 
 - **Every drive:** Typt keeps its own list of your files and folders, so nothing has to be changed in Windows. Several words work too, such as `masheed logo`
 - **The whole system:** type `'` first, such as `'hosts`, to search every file, folder and app, also inside Windows, programs and their settings. On an Arabic keyboard the same key types ط: press it twice.
@@ -30,6 +44,8 @@ For Windows 10 and 11, 64-bit. It uses the WebView2 engine that comes with Windo
 - **Clipboard history:** text, colours, pictures and files you copied, searchable. Enter pastes one into the window you came from
 - **Text shortcuts:** save a reply, a link or a prompt under a short word, then type the word and press Enter to paste it. `{date}` becomes today's date
 - **Actions on files:** Ctrl+K on a file copies it or its path. Pictures can be resized, converted or have their background removed. The result is saved beside the original
+- **Open windows:** type a window's name to switch to it or close it
+- **Windows' own keys, if you want:** Win+V opens your clipboard history in Typt, and Win+S opens Typt
 - **Icons and logos** are copied as SVG or PNG, saved, or dragged straight into another program
 - **Paste or drop a picture** to turn it into WebP or JPG, or make it half the size
 - **Lock, sleep, restart or shut down** by typing it. Restarting and shutting down need a second Enter
