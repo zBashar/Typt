@@ -22,11 +22,13 @@ pub struct Settings {
     pub snipt: String,
     /// The style, shared with Dockt, Kept and Snipt. See `style.rs`.
     pub kit: crate::kit::Own,
+    /// The version that ran last.
+    pub ran: String,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new(), kit: crate::kit::Own::default() }
+        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new(), kit: crate::kit::Own::default(), ran: String::new() }
     }
 }
 
@@ -99,6 +101,11 @@ pub fn load() {
             }
             own
         },
+        ran: {
+            let mut ran = [0u16; 64];
+            unsafe { GetPrivateProfileStringW(w!("bar"), w!("ran"), w!(""), Some(&mut ran), &f) };
+            text(&ran)
+        },
     };
     *NOW.lock().unwrap() = Some(read);
 }
@@ -115,6 +122,7 @@ pub fn save() {
     write("drives", switch(s.find));
     write("windows", switch(s.windows));
     write("snipt", &s.snipt);
+    write("ran", &s.ran);
     for line in s.kit.lines().lines() {
         if let Some((name, value)) = line.split_once('=') {
             write(name, value);

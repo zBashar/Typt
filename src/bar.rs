@@ -1449,6 +1449,12 @@ pub fn run() {
         _ = SetCurrentProcessExplicitAppUserModelID(w!("Typt"));
         settings::load();
         update::tell_installer(settings::get().early);
+        if settings::get().ran != crate::VERSION {
+            // Windows remembers the pictures of programs: once per version it is told to look again
+            settings::change(|s| s.ran = crate::VERSION.into());
+            settings::save();
+            SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
+        }
         TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Relaxed);
         let instance: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
         let icon = LoadIconW(Some(instance), PCWSTR(1 as *const u16)).unwrap_or_default();
