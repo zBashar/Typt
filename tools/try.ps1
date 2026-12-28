@@ -16,6 +16,8 @@ public static class W {
  [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr h,int id,uint m,uint k);
+ [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr h,int id);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -196,6 +198,23 @@ Copy-Item $new "$k\Kashkool.exe"
 Start-Process "$k\Kashkool.exe" -ArgumentList 'hidden'
 Check 'Kashkool.exe becomes Typt.exe' (Until 30 { (Test-Path "$k\Typt.exe") -and -not (Test-Path "$k\Kashkool.exe") })
 Check 'and runs under the new name' (Until 30 { (Bar) -ne [IntPtr]::Zero -and (Get-Process -Id (Owner)).Path -eq "$k\Typt.exe" })
+if ((Bar) -ne [IntPtr]::Zero) { Stop-Process -Id (Owner) -Force }
+
+# 5  another program holds the same shortcut: Typt opens all the same, at start and after that program lets go
+Start-Sleep 2
+$held = [W]::RegisterHotKey([IntPtr]::Zero, 77, 3, 0x20)
+"Another program took Ctrl+Alt+Space first: $held"
+Start-Process "$k\Typt.exe" -ArgumentList 'hidden'
+[void](Until 30 { (Bar) -ne [IntPtr]::Zero }); Start-Sleep 12
+Check 'it starts closed' (-not (Open))
+Hot
+Check 'the shortcut opens Typt although another program holds the keys' (Open)
+Shot taken
+Hot
+Check 'and closes it' (-not (Open))
+[void][W]::UnregisterHotKey([IntPtr]::Zero, 77); Start-Sleep 5
+Hot
+Check 'it still opens once the other program let go' (Open)
 if ((Bar) -ne [IntPtr]::Zero) { Stop-Process -Id (Owner) -Force }
 
 "$failed failed"

@@ -39,6 +39,7 @@ const T_CLIPSAVE: usize = 9;
 const T_PASTE: usize = 10;
 const T_WINS: usize = 11;
 const T_KEYS: usize = 12;
+const T_HOT: usize = 13;
 const M_OPEN: usize = 1;
 const M_SETTINGS: usize = 2;
 const M_QUIT: usize = 3;
@@ -50,6 +51,13 @@ static SHOWN: AtomicBool = AtomicBool::new(false);
 static DARK: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false); // the page is working on a picture
 static HOT_OK: AtomicBool = AtomicBool::new(false);
+static HOT_WANTED: AtomicBool = AtomicBool::new(false);
+/// Windows itself gave us the shortcut; otherwise Typt watches the keyboard for it.
+static HOT_REAL: AtomicBool = AtomicBool::new(false);
+static HOT_TRIES: AtomicU32 = AtomicU32::new(0);
+static HOOK: AtomicIsize = AtomicIsize::new(0);
+static HOOK_KEYS: AtomicU32 = AtomicU32::new(0);
+static HOOK_DOWN: AtomicBool = AtomicBool::new(false);
 /// Windows' own keys: 0 not asked for, 1 ours, 2 asked for but Windows still holds them until the next sign-in.
 static KEYS: AtomicU32 = AtomicU32::new(0);
 static GLASS: AtomicBool = AtomicBool::new(false); // the page is ours and drawn over nothing, so the bar can grow and shrink inside the window
@@ -129,8 +137,69 @@ pub fn hot(on: bool) -> bool {
     unsafe {
         _ = UnregisterHotKey(Some(bar()), 1);
         let ok = on && RegisterHotKey(Some(bar()), 1, HOT_KEY_MODIFIERS(s.modifiers) | MOD_NOREPEAT, s.key).is_ok();
-        HOT_OK.store(ok, Relaxed);
-        ok
+        HOT_REAL.store(ok, Relaxed);
+        HOT_WANTED.store(on, Relaxed);
+        // Someone else holds the keys right now: the copy of Typt that is just leaving after an update, or another
+        // program. Typt asks again until they are free, instead of staying without its shortcut until it is restarted.
+        if on && !ok {
+            let tries = HOT_TRIES.fetch_add(1, Relaxed);
+            timer(T_HOT, if tries < 30 { 2000 } else { 30000 });
+        } else {
+            HOT_TRIES.store(0, Relaxed);
+            no_timer(T_HOT);
+        }
+        listen(on && !ok);
+        let works = ok || HOOK.load(Relaxed) != 0;
+        HOT_OK.store(works, Relaxed);
+        works
+    }
+}
+
+/// The person's shortcut opens Typt whoever else asked for the same keys. Windows gives a shortcut to one program
+/// only, so while another one holds it, Typt watches the keyboard for exactly these keys, takes that one press for
+/// itself and lets everything else through untouched.
+fn listen(on: bool) {
+    unsafe {
+        let had = HOOK.swap(0, Relaxed);
+        if had != 0 {
+            _ = UnhookWindowsHookEx(HHOOK(had as *mut _));
+        }
+        if on {
+            let s = settings::get();
+            HOOK_KEYS.store(s.modifiers << 16 | s.key & 0xFFFF, Relaxed);
+            if let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(heard), None, 0) {
+                HOOK.store(hook.0 as isize, Relaxed);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn heard(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    unsafe {
+        if code == 0 && (w.0 as u32 == WM_KEYDOWN || w.0 as u32 == WM_SYSKEYDOWN) {
+            let key = &*(l.0 as *const KBDLLHOOKSTRUCT);
+            let keys = HOOK_KEYS.load(Relaxed);
+            if key.vkCode == keys & 0xFFFF {
+                let down = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0;
+                let mut held = 0;
+                if down(VK_MENU) { held |= MOD_ALT.0 }
+                if down(VK_CONTROL) { held |= MOD_CONTROL.0 }
+                if down(VK_SHIFT) { held |= MOD_SHIFT.0 }
+                if down(VK_LWIN) || down(VK_RWIN) { held |= MOD_WIN.0 }
+                if held == keys >> 16 {
+                    if !HOOK_DOWN.swap(true, Relaxed) {
+                        _ = PostMessageW(Some(bar()), WM_HOTKEY, WPARAM(1), LPARAM(0));
+                    }
+                    return LRESULT(1);
+                }
+            }
+        } else if code == 0 {
+            let key = &*(l.0 as *const KBDLLHOOKSTRUCT);
+            if key.vkCode == HOOK_KEYS.load(Relaxed) & 0xFFFF {
+                HOOK_DOWN.store(false, Relaxed); // let go: the next press counts again
+            }
+        }
+        CallNextHookEx(None, code, w, l)
     }
 }
 
@@ -1072,7 +1141,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             // 0x0218 is the power message: 7 and 18 woke up.
             0x02B1 | 0x0218 => {
                 if (message == 0x02B1 && matches!(w.0, 1 | 3 | 5 | 8)) || (message == 0x0218 && matches!(w.0, 7 | 18)) {
-                    if HOT_OK.load(Relaxed) {
+                    if HOT_WANTED.load(Relaxed) {
                         hot(true); // not while a new shortcut is being recorded
                     }
                     take_keys();
@@ -1197,6 +1266,11 @@ fn on_timer(which: usize) {
         T_CLIPSAVE => CLIP_WORK.add(clip::save, false),
         T_PASTE => clip::paste_now(),
         T_WINS => crate::wins::send(0),
+        T_HOT => {
+            if HOT_WANTED.load(Relaxed) && !HOT_REAL.load(Relaxed) {
+                hot(true);
+            }
+        }
         T_KEYS => {
             if take_keys() == 1 && shown() {
                 send_state();
