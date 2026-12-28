@@ -189,7 +189,7 @@ $w = New-Object Windows.Forms.Form; $w.FormBorderStyle = 'None'; $w.StartPositio
 $behind | Out-File "$env:TEMP\behind.ps1" -Encoding utf8
 $stamp = 4102444802
 foreach ($kind in 'dark', 'bright', 'busy') {
-  $page = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "$env:TEMP\behind.ps1", $kind -PassThru
+  $page = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "$env:TEMP\behind.ps1", $kind -PassThru
   Start-Sleep 5; Click 40 300
   foreach ($dark in 1, 0) {
     "look=Liquid`r`ntone=0`r`ndark=$dark`r`naccent=`r`nstamp=$stamp`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii; $stamp++
