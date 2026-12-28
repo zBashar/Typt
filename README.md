@@ -137,6 +137,6 @@ This is the Windows program. The page it shows is part of the Kashkool site and 
 
 One part is not open: `res/kkai.dll`, the assistant that reads a sentence such as "find the logo and make it a PNG" and names the steps. It is free to use inside Typt, but its code is not published and the MIT licence does not cover it. It only reads the text you type and answers with steps; it never goes online. Typt asks it one thing only, in `asked` in [src/web.rs](src/web.rs).
 
-## Donate
+## 🍵 Buy me a cup of tea
 
-Typt is free. If it helps you, you can [support it on GitHub Sponsors](https://github.com/sponsors/zBashar).
+Typt is free. If it helps you, you can [buy me a cup of tea](https://github.com/sponsors/zBashar).
