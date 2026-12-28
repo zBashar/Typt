@@ -1,6 +1,6 @@
 # Typt
 
-<img src="docs/banner.png" alt="Typt: apps, files, icons, logos, sums and hundreds of tools, one shortcut away">
+<img src="docs/banner.jpg" alt="Typt: apps, files, icons, logos, sums and hundreds of tools, one shortcut away">
 
 **Press Shift+Space and type.** Typt opens your apps, finds your files on every drive, remembers what you copied, copies icons and logos, does sums, and opens any
 [Kashkool](https://astonishing-rugelach-2c60c1.netlify.app) tool in a window of its own. Written in Rust. One small installer, no account.
@@ -30,11 +30,12 @@ To remove it: Settings > Apps > Installed apps. Prefer no installer? **Typt.exe*
 
 | | |
 | --- | --- |
-| <img src="docs/search.png" alt="The bar with results for photo: apps, logos, a file and a tool"><br>**One search for everything.** Your apps first, then files, tools, icons, logos and emoji. | <img src="docs/files.png" alt="Two files found for the words masheed logo"><br>**Files on every drive.** A few words of the name are enough, and what you open most comes first. |
-| <img src="docs/clipboard.png" alt="The clipboard history: a colour, a picture, a text, a file and a link"><br>**Clipboard history.** Text, colours, pictures and files you copied. Enter pastes one into the window you came from. | <img src="docs/actions.png" alt="The actions for a file: open, show in folder, copy path, copy file"><br>**Actions with Ctrl+K.** Copy a file or its path, and resize or convert a picture without opening anything. |
-| <img src="docs/texts.png" alt="A text shortcut called thanks, ready to paste"><br>**Text shortcuts.** Save a reply, a link or a prompt under a short word, and paste it with Enter. | <img src="docs/start.png" alt="The bar before typing, with Snipt's commands and a list of tools"><br>**Tools in their own window.** Compress a picture, make a QR code, merge PDFs, and hundreds more from Kashkool. |
-| <img src="docs/answers.png" alt="25 cm in inches, answered in the bar"><br>**Answers as you type.** Sums, percentages, lengths, weights, temperatures and file sizes. | <img src="docs/colour.png" alt="A colour code with its swatch, RGB and HSL values"><br>**Colours too.** Type a hex code to see it, then copy it as hex or RGB. |
-| <img src="docs/arabic.png" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.png" alt="The bar in dark mode, black with green"><br>**Light with orange, or black with green,** and glass if you like: the desktop shows through the bar, frosted or clear. |
+| <img src="docs/search.jpg" alt="The bar with results for photo: apps, logos, a file and a tool"><br>**One search for everything.** Your apps first, then files, tools, icons, logos and emoji. | <img src="docs/files.jpg" alt="Two files found for the words masheed logo"><br>**Files on every drive.** A few words of the name are enough, and what you open most comes first. |
+| <img src="docs/clipboard.jpg" alt="The clipboard history: a colour, a picture, a text, a file and a link"><br>**Clipboard history.** Text, colours, pictures and files you copied. Enter pastes one into the window you came from. | <img src="docs/actions.jpg" alt="The actions for a file: open, show in folder, copy path, copy file"><br>**Actions with Ctrl+K.** Copy a file or its path, and resize or convert a picture without opening anything. |
+| <img src="docs/texts.jpg" alt="A text shortcut called thanks, ready to paste"><br>**Text shortcuts.** Save a reply, a link or a prompt under a short word, and paste it with Enter. | <img src="docs/start.jpg" alt="The bar before typing, with Snipt's commands and a list of tools"><br>**Tools in their own window.** Compress a picture, make a QR code, merge PDFs, and hundreds more from Kashkool. |
+| <img src="docs/answers.jpg" alt="25 cm in inches, answered in the bar"><br>**Answers as you type.** Sums, percentages, lengths, weights, temperatures and file sizes. | <img src="docs/colour.jpg" alt="A colour code with its swatch, RGB and HSL values"><br>**Colours too.** Type a hex code to see it, then copy it as hex or RGB. |
+| <img src="docs/arabic.jpg" alt="The bar in Arabic, laid out from right to left"><br>**English and Arabic,** laid out from right to left where it should be. | <img src="docs/dark.jpg" alt="The bar in dark mode without glass, black with green"><br>**Solid if you prefer.** Black with green, or light with orange, with nothing showing through. |
+| <img src="docs/clear.jpg" alt="The bar as clear glass, the desktop showing through strongly"><br>**Glass, frosted or clear.** The desktop shows through the bar; clear glass tints it less. | <img src="docs/light.jpg" alt="The bar as light glass"><br>**Light glass too.** The same glass in the light look. |
 
 - **Every drive:** Typt keeps its own list of your files and folders, so nothing has to be changed in Windows. Several words work too, such as `masheed logo`
 - **The whole system:** type `'` first, such as `'hosts`, to search every file, folder and app, also inside Windows, programs and their settings. On an Arabic keyboard the same key types ط: press it twice.
