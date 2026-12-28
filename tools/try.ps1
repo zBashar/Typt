@@ -170,6 +170,36 @@ Check 'a style made universal elsewhere is taken' ((Get-Content "$data\settings.
 Say '{ESC}' 600; Say '{ESC}' 600
 "look=Island`r`ntone=0`r`ndark=`r`naccent=`r`nstamp=4102444801`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii
 Start-Sleep 1; Hot; Start-Sleep 1; Shot style-island; Say '{ESC}' 600; Say '{ESC}' 600
+# liquid glass, which Typt draws itself: over a dark page, a white one and a crowd of tiles, each filling the screen
+$behind = @'
+param($kind)
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+$s = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+$b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b)
+if ($kind -eq 'busy') {
+  $g.Clear([Drawing.Color]::Coral); $all = 'Crimson', 'Gold', 'SeaGreen', 'DodgerBlue', 'MediumOrchid', 'White', 'Black'
+  for ($y = 0; $y * 62 -lt $s.Height; $y++) { for ($x = 0; $x * 62 -lt $s.Width; $x++) { $g.FillRectangle((New-Object Drawing.SolidBrush ([Drawing.Color]::FromName($all[($x * 3 + $y * 5) % 7]))), $x * 62 + 9, $y * 62 + 9, 53, 53) } }
+} else {
+  $paper, $ink = if ($kind -eq 'dark') { [Drawing.Color]::FromArgb(21, 23, 28), [Drawing.Color]::FromArgb(154, 163, 181) } else { [Drawing.Color]::White, [Drawing.Color]::FromArgb(34, 34, 34) }
+  $g.Clear($paper); $f = New-Object Drawing.Font 'Segoe UI', 11
+  for ($y = 0; $y -lt $s.Height; $y += 24) { $g.DrawString(('Notes for the coffee brand: the cup, the invoice and the plan for March. ' * 4), $f, (New-Object Drawing.SolidBrush $ink), 4, $y) }
+}
+$w = New-Object Windows.Forms.Form; $w.FormBorderStyle = 'None'; $w.StartPosition = 'Manual'; $w.Bounds = $s; $w.BackgroundImage = $b; [void]$w.ShowDialog()
+'@
+$behind | Out-File "$env:TEMP\behind.ps1" -Encoding utf8
+$stamp = 4102444802
+foreach ($kind in 'dark', 'bright', 'busy') {
+  $page = Start-Process powershell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "$env:TEMP\behind.ps1", $kind -PassThru
+  Start-Sleep 5; Click 40 300
+  foreach ($dark in 1, 0) {
+    "look=Liquid`r`ntone=0`r`ndark=$dark`r`naccent=`r`nstamp=$stamp`r`nby=Dockt`r`n" | Out-File "$env:KASHKOOL_STYLE\style.txt" -Encoding ascii; $stamp++
+    Start-Sleep 1; Hot; Say 'photo day' 2500
+    Check "liquid glass opens over the $kind page" (Open)
+    Shot "liquid-$(if ($dark) { 'dark' } else { 'light' })-over-$kind"
+    Say '{ESC}' 600; Say '{ESC}' 600
+  }
+  Stop-Process -Id $page.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+}
 Check 'closed at the end' (-not (Open))
 
 # coming back from a locked screen and from sleep: the shortcut works on the first press

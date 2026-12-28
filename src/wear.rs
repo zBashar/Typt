@@ -44,13 +44,22 @@ pub fn message(own: &Own, t: &Tints) -> String {
             ("--veil", if t.glass { Tint { rgb: t.pane.rgb, a: 0.2 } } else { solid(t.sheet) }),
         ]);
     }
+    // liquid glass is drawn by the program, edge and all: the page lays nothing over it but shades and light
+    let lens = t.glass && t.back == 8;
+    if lens {
+        let none = Tint { rgb: 0, a: 0. };
+        vars.extend([("--edge", none), ("--veil", none), ("--line", t.line), ("--fill", t.card), ("--lit", t.hover), ("--press", t.press)]);
+        let mut seen = std::collections::HashSet::new();
+        vars = vars.into_iter().rev().filter(|v| seen.insert(v.0)).collect();
+        vars.reverse();
+    }
     let vars: Vec<String> = vars.iter().map(|(name, c)| format!("\"{name}\":\"{}\"", css(*c))).collect();
     let sizes = if flat { String::new() } else { format!(",\"--r1\":\"{}px\",\"--r2\":\"{}px\"", kit::CHIP, t.radius.clamp(4., 12.)) };
     let looks: Vec<String> = kit::STYLES.iter().map(|s| format!("\"{}\"", s.name)).collect();
     let tones: Vec<String> = kit::TONES.iter().map(|p| if *p == 0 { "\"\"".to_string() } else { format!("\"#{:06X}\"", kit::PALETTES[*p].1[if t.dark { 5 } else { 4 }]) }).collect();
     let shade = match own.dark { None => "auto", Some(true) => "dark", Some(false) => "light" };
     format!(
-        "{{\"type\":\"style\",\"look\":\"{}\",\"tone\":{},\"shade\":\"{shade}\",\"dark\":{},\"follow\":{},\"flat\":{flat},\"glass\":{},\"looks\":[{}],\"tones\":[{}],\"vars\":{{{}{sizes}}}}}",
+        "{{\"type\":\"style\",\"look\":\"{}\",\"tone\":{},\"shade\":\"{shade}\",\"dark\":{},\"follow\":{},\"flat\":{flat},\"glass\":{},\"lens\":{lens},\"looks\":[{}],\"tones\":[{}],\"vars\":{{{}{sizes}}}}}",
         own.style().name,
         kit::TONES.iter().position(|p| *p == own.tone).unwrap_or(0),
         t.dark,

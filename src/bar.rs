@@ -2,7 +2,7 @@
 use crate::base::*;
 use crate::web::*;
 use crate::webview::*;
-use crate::{apps, clip, drives, files, pictures, rename, settings, snipt, update};
+use crate::{apps, clip, drives, files, glass, pictures, rename, settings, snipt, update};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -290,6 +290,10 @@ fn dpi_of(monitor: HMONITOR) -> u32 {
     if x == 0 { 96 } else { x }
 }
 
+fn zoom() -> f32 {
+    DPI.load(Relaxed) as f32 / 96.
+}
+
 pub fn px(v: f64) -> i32 {
     (v * DPI.load(Relaxed) as f64 / 96.0 + 0.5) as i32
 }
@@ -314,7 +318,8 @@ fn shape() {
         let [top, height, width, shadow, _] = the_box();
         // glass: no hard shadow, and the pane of glass sits exactly behind what is cut out
         if FROST.load(Relaxed) > 0 {
-            SetWindowRgn(bar(), Some(CreateRectRgn(0, top, width, top + height)), true);
+            let part = if glass::on() { glass::outline(top, width, height, zoom()) } else { CreateRectRgn(0, top, width, top + height) };
+            SetWindowRgn(bar(), Some(part), true);
             pane(Some((top, height, width)));
             return;
         }
@@ -398,6 +403,10 @@ fn pane(at: Option<(i32, i32, i32)>) {
             Some((top, height, width)) if shown() => {
                 let mut r = RECT::default();
                 _ = GetWindowRect(bar(), &mut r);
+                if glass::on() && !glass::show(back, &RECT { left: r.left, top: r.top + top, right: r.left + width, bottom: r.top + top + height }) {
+                    _ = ShowWindow(back, SW_HIDE);
+                    return;
+                }
                 _ = SetWindowPos(back, Some(bar()), r.left, r.top + top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOOWNERZORDER);
             }
             _ => _ = ShowWindow(back, SW_HIDE),
@@ -451,6 +460,13 @@ fn frost() -> bool {
             let accent = Accent { state, flags: 2, colour, animation: 0 };
             set(back, &Attribute { which: 19, data: &accent as *const _ as *const c_void, size: size_of::<Accent>() }).as_bool()
         };
+        // liquid glass is drawn here and not by Windows
+        let own = level > 0 && KIT.load(Relaxed) && glass::on();
+        glass::own(back, own);
+        if own {
+            try_state(0);
+            return true;
+        }
         if level == 0 {
             try_state(0);
             pane(None);
@@ -556,6 +572,10 @@ pub fn show_bar(view: &str) {
         if height != LAST.0.swap(height, Relaxed) || dpi != LAST.1.swap(dpi, Relaxed) {
             LAST.1.store(dpi, Relaxed);
             rest(room);
+        }
+        // for liquid glass: what is on the screen where the bar comes, unless the bar itself has only just gone from there
+        if !shown() && ticks().wrapping_sub(HIDDEN_AT.load(Relaxed)) > 60 {
+            glass::look(&RECT { left: r.left, top: r.top, right: r.right, bottom: r.top + height }, dpi as f32 / 96.);
         }
         if GLASS.load(Relaxed) && LOADED.load(Relaxed) && !shown() {
             VEILED.store(true, Relaxed);
@@ -1302,7 +1322,10 @@ fn on_copy() {
 fn on_timer(which: usize) {
     match which {
         T_SUSPEND if BUSY.load(Relaxed) => timer(T_SUSPEND, 20000),
-        T_SUSPEND if !shown() => suspend(),
+        T_SUSPEND if !shown() => {
+            glass::forget(); // the picture of the screen is not kept
+            suspend()
+        }
         T_CLIP => on_copy(),
         T_CLIPSAVE => CLIP_WORK.add(clip::save, false),
         T_PASTE => clip::paste_now(),
