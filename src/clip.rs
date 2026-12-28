@@ -58,6 +58,34 @@ pub fn picture_file(id: u64) -> String {
     format!("{}\\{id}.bin", folder())
 }
 
+/// The small picture shown in the list: made once, so that a list of big captures opens at once, and kept when a
+/// copied picture file is later moved or deleted.
+pub fn thumb_file(id: u64) -> String {
+    format!("{}\\t{id}.bin", folder())
+}
+
+/// The path, when what was copied is one picture file that Windows can read.
+pub fn one_picture(c: &Clip) -> Option<&str> {
+    (c.kind == 'f' && !c.text.contains('\n') && [".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"].iter().any(|x| ends(&c.text, x))).then_some(c.text.as_str())
+}
+
+/// Makes the small picture of a copied thing, if it is a picture and has none yet. Empty when there is none to make.
+pub fn thumb(id: u64) -> String {
+    let Some(c) = by_id(id) else { return String::new() };
+    if let Some(kept) = read_all(&thumb_file(id), 1 << 20) {
+        return String::from_utf8(locked(&kept, false)).unwrap_or_default();
+    }
+    let whole = match c.kind {
+        'i' => read_all(&picture_file(id), 256 << 20).map(|kept| locked(&kept, false)),
+        _ => one_picture(&c).and_then(|path| read_all(path, 96 << 20)),
+    };
+    let small = whole.map(|w| pictures::small_png(&w, 352, 224)).unwrap_or_default();
+    if !small.is_empty() {
+        _ = write_all(&thumb_file(id), &locked(small.as_bytes(), true));
+    }
+    small
+}
+
 /// Only this Windows account can read it back. Empty when that fails.
 pub fn locked(data: &[u8], lock: bool) -> Vec<u8> {
     unsafe {
@@ -228,7 +256,7 @@ fn sweep(history: &History) {
     let Ok(files) = std::fs::read_dir(folder()) else { return };
     for file in files.flatten() {
         let name = file.file_name().to_string_lossy().into_owned();
-        let Some(id) = name.strip_suffix(".bin").and_then(|n| n.parse::<u64>().ok()) else { continue };
+        let Some(id) = name.strip_suffix(".bin").and_then(|n| n.strip_prefix('t').unwrap_or(n).parse::<u64>().ok()) else { continue };
         if !history.clips.iter().any(|c| c.id == id) {
             _ = std::fs::remove_file(file.path());
         }
@@ -247,8 +275,9 @@ fn trim(history: &mut History) {
         let keep = i < MOST && letters <= 4_000_000 && c.time >= old && !(c.kind == 'i' && pictures > MOST_PICTURES);
         if keep {
             i += 1;
-        } else if c.kind == 'i' {
+        } else {
             _ = std::fs::remove_file(picture_file(c.id));
+            _ = std::fs::remove_file(thumb_file(c.id));
         }
         keep
     });
@@ -437,7 +466,14 @@ pub fn seen() -> bool {
         if c.text.chars().all(char::is_whitespace) || (c.kind == 't' && looks_secret(&c.text)) {
             return true;
         }
+        let picture_file = one_picture(&c).is_some();
         add(c);
+        if picture_file {
+            // its small picture is made now, while the file is surely there
+            if let Some(id) = history().clips.first().map(|c| c.id) {
+                CLIP_WORK.add(move || _ = thumb(id), false);
+            }
+        }
         true
     }
 }
@@ -494,18 +530,41 @@ pub fn put_text(t: &str) -> bool {
 }
 
 pub fn put_files(files: &[String]) -> bool {
+    put(&file_formats(files))
+}
+
+fn file_formats(files: &[String]) -> Vec<(u32, Vec<u8>)> {
     let head = DROPFILES { pFiles: size_of::<DROPFILES>() as u32, fWide: true.into(), ..Default::default() };
     let mut out = unsafe { std::slice::from_raw_parts(&head as *const _ as *const u8, size_of::<DROPFILES>()) }.to_vec();
     for f in files {
         out.extend(text_block(f));
     }
     out.extend([0, 0]);
-    put(&[(CF_HDROP.0 as u32, out), (format_named("Preferred DropEffect"), DROPEFFECT_COPY.0.to_le_bytes().to_vec())])
+    vec![(CF_HDROP.0 as u32, out), (format_named("Preferred DropEffect"), DROPEFFECT_COPY.0.to_le_bytes().to_vec())]
 }
 
 pub fn put_picture(png: &[u8]) -> bool {
-    let Some(factory) = pictures::factory() else { return false };
-    let Some((x, y, mut px)) = pictures::open(&factory, png).and_then(|p| pictures::pixels(&p)) else { return false };
+    picture_formats(png).is_some_and(|formats| put(&formats))
+}
+
+/// One picture file again: the file for a folder, and the picture itself for a chat or a drawing program.
+fn put_picture_file(path: &str) -> bool {
+    let mut formats = file_formats(&[path.to_string()]);
+    let picture = read_all(path, 48 << 20).and_then(|whole| {
+        let factory = pictures::factory()?;
+        let opened = pictures::open(&factory, &whole)?;
+        let (x, y) = pictures::size(&opened);
+        (x as u64 * y as u64 <= 40_000_000).then(|| if ends(path, ".png") { whole } else { pictures::png_from(&factory, &opened) })
+    });
+    if let Some(more) = picture.and_then(|png| picture_formats(&png)) {
+        formats.extend(more);
+    }
+    put(&formats)
+}
+
+fn picture_formats(png: &[u8]) -> Option<Vec<(u32, Vec<u8>)>> {
+    let factory = pictures::factory()?;
+    let (x, y, mut px) = pictures::open(&factory, png).and_then(|p| pictures::pixels(&p))?;
     // programs that cannot read PNG get it on white
     for p in px.chunks_exact_mut(4) {
         let a = p[3] as u32;
@@ -520,7 +579,7 @@ pub fn put_picture(png: &[u8]) -> bool {
     for row in px.chunks_exact(x as usize * 4).rev() {
         dib.extend_from_slice(row);
     }
-    put(&[(format_named("PNG"), png.to_vec()), (CF_DIB.0 as u32, dib)])
+    Some(vec![(format_named("PNG"), png.to_vec()), (CF_DIB.0 as u32, dib)])
 }
 
 /// Presses Ctrl+V in the window that is in front.
@@ -555,7 +614,9 @@ pub fn send(seq: &str, q: &str, most: usize) {
             continue;
         }
         let start: String = c.text.chars().take(300).collect();
-        js += &format!("{}[{},\"{}\",{},{}]", if k > 0 { "," } else { "" }, c.id, c.kind, json(&start), c.time);
+        // the fifth: 1 a picture file that is there, 2 one that was moved or deleted since
+        let picture = one_picture(c).map_or(0, |path| if there(path) { 1 } else { 2 });
+        js += &format!("{}[{},\"{}\",{},{},{picture}]", if k > 0 { "," } else { "" }, c.id, c.kind, json(&start), c.time);
         k += 1;
     }
     to_page(js + "]}");
@@ -569,8 +630,9 @@ pub fn by_id(id: u64) -> Option<Clip> {
 pub fn forget(id: u64) {
     history().clips.retain(|c| {
         let drop = id == 0 || c.id == id;
-        if drop && c.kind == 'i' {
+        if drop {
             _ = std::fs::remove_file(picture_file(c.id));
+            _ = std::fs::remove_file(thumb_file(c.id));
         }
         !drop
     });
@@ -582,7 +644,10 @@ pub fn use_again(id: u64) -> bool {
     let Some(c) = by_id(id) else { return false };
     let ok = match c.kind {
         'i' => read_all(&picture_file(id), 256 << 20).is_some_and(|kept| put_picture(&locked(&kept, false))),
-        'f' => put_files(&c.text.split('\n').filter(|p| !p.is_empty()).map(String::from).collect::<Vec<_>>()),
+        'f' => match one_picture(&c).filter(|path| there(path)) {
+            Some(path) => put_picture_file(path),
+            None => put_files(&c.text.split('\n').filter(|p| !p.is_empty()).map(String::from).collect::<Vec<_>>()),
+        },
         _ => put_text(&c.text),
     };
     if ok {
@@ -593,9 +658,7 @@ pub fn use_again(id: u64) -> bool {
 
 /// A small copy of a picture in the history, for the page.
 pub fn send_thumb(id: u64) {
-    let Some(c) = by_id(id).filter(|c| c.kind == 'i') else { return };
-    let Some(kept) = read_all(&picture_file(c.id), 256 << 20) else { return };
-    let small = pictures::small_png(&locked(&kept, false), 144, 100);
+    let small = thumb(id);
     if !small.is_empty() {
         to_page(format!("{{\"type\":\"thumb\",\"id\":{id},\"png\":\"{small}\"}}"));
     }
