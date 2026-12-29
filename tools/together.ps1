@@ -58,7 +58,7 @@ Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 Start-Process "$work\Kept.exe" "`"$folder`""
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
-Bar; Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
+Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
 Start-Sleep 40
 $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
@@ -98,7 +98,7 @@ foreach ($n in $names) {
   $p = Get-Process $n -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
   Check "$n still runs and answers: $([int]($p.WorkingSet64 / 1MB)) MB" ($p -and $p.Responding)
 }
-Start-Sleep 15; $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
+Start-Sleep 45; "Typt has read the drives: $(Test-Path "$env:LOCALAPPDATA\Typt\drives.bin")"; $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
 foreach ($n in $names) { "$n at rest: $([math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 5, 1)) % of one core" }
 Get-ChildItem "$work\dockt\crash.txt", "$work\kept\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { "FAIL  $($_.FullName): $(Get-Content $_ -Raw)"; $failed++ }
 Shot end
