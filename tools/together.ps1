@@ -12,6 +12,7 @@ public static class W {
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
@@ -74,6 +75,21 @@ Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Shot e
 Start-Sleep 40
 $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
+
+# what Typt does in the seconds after it is asked for: does the program answer, is there a bar cut out, who has the keys
+function Watch($what) {
+  $h = [W]::FindWindow('KashkoolBar', [NullString]::Value); $t = [Diagnostics.Stopwatch]::StartNew()
+  $web = { (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum }; $cpu = & $web; $own = (Get-Process Typt | Measure-Object CPU -Sum).Sum
+  while ($t.ElapsedMilliseconds -lt 8000) {
+    $at = $t.ElapsedMilliseconds; $r = [IntPtr]::Zero; $answer = [W]::SendMessageTimeout($h, 0, [IntPtr]::Zero, $null, 2, 5000, [ref]$r) -ne [IntPtr]::Zero; $took = $t.ElapsedMilliseconds - $at
+    $b = New-Object W+R; [void][W]::GetWindowRgnBox($h, [ref]$b)
+    "WATCH $what $at ms: visible $([W]::IsWindowVisible($h)), answers $answer after $took ms, cut out $($b.l) $($b.t) $($b.r) $($b.b), front $(Front), page used $([math]::Round((& $web) - $cpu, 1)) s, program $([math]::Round((Get-Process Typt | Measure-Object CPU -Sum).Sum - $own, 1)) s"
+    if ($at -gt 2500 -and -not $script:asked) { $script:asked = $true; Shot "watch-$what" }
+    Start-Sleep -Milliseconds 400
+  }
+}
+Watch 'before'; Bar; $asked = $false; Watch 'first'; Say 'dune' 1500; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Watch 'escaped'
+if (Typt) { Bar }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
 $stamp = 4102444800; $dark = 1
