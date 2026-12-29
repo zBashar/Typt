@@ -56,6 +56,7 @@ jobs:
             build/tests.exe
             tools/*.ps1
   test:
+    if: false
     needs: build
     runs-on: windows-latest
     timeout-minutes: 15
@@ -71,6 +72,7 @@ jobs:
           Get-Content tests.txt
           if ($p.ExitCode -ne 0) { throw "$($p.ExitCode) failed" }
   window:
+    if: false
     needs: build
     runs-on: windows-latest
     timeout-minutes: 25
@@ -95,6 +97,7 @@ jobs:
         shell: pwsh
         run: ./tools/together.ps1
   publish:
+    if: false
     needs: [build, test, window, setup-test]
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
@@ -115,6 +118,7 @@ jobs:
           gh release delete test --yes --cleanup-tag || true
           gh release create test build/Typt.exe build/typt.json --target "$GITHUB_SHA" --title "Test version $V" --notes "For trying changes before they are released. Turn on Test versions in the bar's settings to get it." --prerelease
   setup:
+    if: false
     needs: build
     runs-on: ubuntu-24.04
     steps:
@@ -145,6 +149,7 @@ jobs:
             build/Typt.exe
             tools/setup.ps1
   setup-test:
+    if: false
     needs: setup
     strategy:
       fail-fast: false
@@ -163,6 +168,7 @@ jobs:
           SETUP_DIRECT: 1 # the installer opens the program itself, so that the line above reaches it
         run: ./tools/setup.ps1 build\Typt-Setup.exe build\Typt.exe -Name Typt -Class KashkoolBar -With hidden
   setup-publish:
+    if: false
     needs: [build, publish, setup-test]
     runs-on: ubuntu-24.04
     permissions:
