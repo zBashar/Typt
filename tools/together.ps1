@@ -18,6 +18,13 @@ public static class W {
  [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);
 }
+public class Files { // how many files come and go on the drive: Typt and Kept hear of each of them
+ public int Count; System.IO.FileSystemWatcher w;
+ public System.Collections.Concurrent.ConcurrentDictionary<string,int> Where = new System.Collections.Concurrent.ConcurrentDictionary<string,int>();
+ void One(string p) { System.Threading.Interlocked.Increment(ref Count); var a = p.Split('\\'); Where.AddOrUpdate(string.Join("\\", a, 0, System.Math.Min(5, a.Length - 1)), 1, (k, v) => v + 1); }
+ public Files(string root) { w = new System.IO.FileSystemWatcher(root); w.IncludeSubdirectories = true; w.InternalBufferSize = 65536; w.NotifyFilter = System.IO.NotifyFilters.FileName | System.IO.NotifyFilters.DirectoryName;
+  w.Created += (s, e) => One(e.FullPath); w.Deleted += (s, e) => One(e.FullPath); w.Renamed += (s, e) => One(e.FullPath); w.EnableRaisingEvents = true; }
+}
 '@
 [void][W]::SetProcessDPIAware()
 $failed = 0
@@ -52,6 +59,11 @@ mkdir "$env:LOCALAPPDATA\Typt" -Force | Out-Null
 $places = @{ Dockt = "$work\dockt\settings.txt"; Kept = "$work\kept\settings.txt"; Snipt = "$env:APPDATA\Snipt\snipt.ini"; Typt = "$env:LOCALAPPDATA\Typt\settings.ini" }
 $folder = "$work\Dune"; mkdir "$folder\Logo", "$folder\Posts", "$folder\Menu" -Force | Out-Null; 'a', 'b' | ForEach-Object { "notes $_" | Out-File "$folder\Notes $_.txt" }
 
+function Typt { [W]::IsWindowVisible([W]::FindWindow('KashkoolBar', [NullString]::Value)) }
+function Bar { With 0x11, 0x12 0x20 }        # Ctrl+Alt+Space
+function Menu { With @(0x11) 0x2C }          # Ctrl+PrtSc
+function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyContinue; if ($t -match '(?m)^(kit_style|look)=(.+?)\s*$') { $matches[2] } else { '(none)' } }
+
 Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'
 Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
@@ -62,11 +74,6 @@ Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Shot e
 Start-Sleep 40
 $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
-
-function Typt { [W]::IsWindowVisible([W]::FindWindow('KashkoolBar', [NullString]::Value)) }
-function Bar { With 0x11, 0x12 0x20 }        # Ctrl+Alt+Space
-function Menu { With @(0x11) 0x2C }          # Ctrl+PrtSc
-function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyContinue; if ($t -match '(?m)^(kit_style|look)=(.+?)\s*$') { $matches[2] } else { '(none)' } }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
 $stamp = 4102444800; $dark = 1
@@ -98,8 +105,17 @@ foreach ($n in $names) {
   $p = Get-Process $n -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
   Check "$n still runs and answers: $([int]($p.WorkingSet64 / 1MB)) MB" ($p -and $p.Responding)
 }
-Start-Sleep 45; "Typt has read the drives: $(Test-Path "$env:LOCALAPPDATA\Typt\drives.bin")"; $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
-foreach ($n in $names) { "$n at rest: $([math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 5, 1)) % of one core" }
+# the first time Typt and Kept read every drive for their search; after that all four must be quiet
+$files = New-Object Files 'C:\'
+foreach ($round in 1..6) {
+  $files.Count = 0
+  $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
+  $used = foreach ($n in $names) { [math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 5, 1) }
+  "At rest, % of one core: $((0..3 | ForEach-Object { "$($names[$_]) $($used[$_])" }) -join ', '); files that came or went: $($files.Count)"
+  if (($used | Measure-Object -Maximum).Maximum -lt 1) { break }
+}
+"Where: $(($files.Where.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+foreach ($n in 'Typt', 'Kept') { "$n, its busiest threads (seconds): $(((Get-Process $n).Threads | Sort-Object TotalProcessorTime -Descending | Select-Object -First 5 | ForEach-Object { [math]::Round($_.TotalProcessorTime.TotalSeconds, 1) }) -join ', ')" }
 Get-ChildItem "$work\dockt\crash.txt", "$work\kept\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { "FAIL  $($_.FullName): $(Get-Content $_ -Raw)"; $failed++ }
 Shot end
 "$failed failed"; exit [int]($failed -gt 0)
