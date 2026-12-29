@@ -1173,8 +1173,12 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
             if settings::get().early && !TEST_DOWN.swap(true, Relaxed) {
                 return navigate();
             }
-            // right after a sign-in the network may still be on its way
-            timer(T_RETRY, if ticks().wrapping_sub(BEGUN.load(Relaxed)) < 60000 { 1500 } else { 15000 });
+            // Right after a sign-in the network may still be on its way: no server, no connection, no name found. Not
+            // for a page that was called off because it was asked for once more: that one is still coming.
+            let mut why = 0;
+            _ = done.WebErrorStatus(&mut why);
+            let soon = matches!(why, 6 | 11 | 12 | 13) && ticks().wrapping_sub(BEGUN.load(Relaxed)) < 60000;
+            timer(T_RETRY, if soon { 1500 } else { 15000 });
             if shown() {
                 hide_bar();
                 tray(NIM_MODIFY, Some("No connection. Typt needs the internet the first time it opens."));
