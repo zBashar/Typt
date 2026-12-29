@@ -67,7 +67,7 @@ function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyConti
 
 Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'
-Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
+$env:TYPT_TRACE = "$work\trace.txt"; Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 Start-Process "$work\Kept.exe" "`"$folder`""
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
@@ -89,6 +89,7 @@ function Watch($what) {
   }
 }
 Watch 'before'; Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) }); $asked = $false; Watch 'escaped'
+$t = New-Object IO.StreamReader ([IO.File]::Open("$work\trace.txt", 'Open', 'Read', 'ReadWrite')); ($t.ReadToEnd() -split "`n") | ForEach-Object { "TRACE $_" }
 if (Typt) { Bar }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
