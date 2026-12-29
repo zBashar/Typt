@@ -67,7 +67,7 @@ function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyConti
 
 Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'
-$env:TYPT_TRACE = "$work\trace.txt"; Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
+Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 Start-Process "$work\Kept.exe" "`"$folder`""
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
@@ -76,20 +76,8 @@ Start-Sleep 40
 $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
 
-# what Typt does in the seconds after it is asked for: does the program answer, is there a bar cut out, who has the keys
-function Watch($what) {
-  $h = [W]::FindWindow('KashkoolBar', [NullString]::Value); $t = [Diagnostics.Stopwatch]::StartNew()
-  $web = { (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum }; $cpu = & $web; $own = (Get-Process Typt | Measure-Object CPU -Sum).Sum
-  while ($t.ElapsedMilliseconds -lt 8000) {
-    $at = $t.ElapsedMilliseconds; $r = [IntPtr]::Zero; $answer = [W]::SendMessageTimeout($h, 0, [IntPtr]::Zero, $null, 2, 5000, [ref]$r) -ne [IntPtr]::Zero; $took = $t.ElapsedMilliseconds - $at
-    $b = New-Object W+R; [void][W]::GetWindowRgnBox($h, [ref]$b)
-    "WATCH $what $at ms: visible $([W]::IsWindowVisible($h)), answers $answer after $took ms, cut out $($b.l) $($b.t) $($b.r) $($b.b), front $(Front), page used $([math]::Round((& $web) - $cpu, 1)) s, program $([math]::Round((Get-Process Typt | Measure-Object CPU -Sum).Sum - $own, 1)) s"
-    if ($at -gt 2500 -and -not $script:asked) { $script:asked = $true; Shot "watch-$what" }
-    Start-Sleep -Milliseconds 400
-  }
-}
-Watch 'before'; Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) }); $asked = $false; Watch 'escaped'
-$t = New-Object IO.StreamReader ([IO.File]::Open("$work\trace.txt", 'Open', 'Read', 'ReadWrite')); ($t.ReadToEnd() -split "`n") | ForEach-Object { "TRACE $_" }
+# the first time with its page
+Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) });
 if (Typt) { Bar }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
