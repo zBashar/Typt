@@ -329,6 +329,29 @@ pub fn start_with_windows(on: bool, exe: &str) {
     }
 }
 
+/// Asked by the task at the sign-in, which is long before Windows gets to what stands under "Run": whether this copy
+/// is to start for this person at all. The value under "Run" stays the switch, and so does the list of Windows itself
+/// (Settings > Apps > Startup, Task Manager), whose no is an odd first number.
+pub fn wanted_at_sign_in() -> bool {
+    let ours = reg_text(RUN, crate::NAME).is_some_and(|v| v.to_lowercase().contains(&own_path().to_lowercase()));
+    ours && !reg_bytes("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", crate::NAME).is_some_and(|b| b.first().is_some_and(|b| b & 1 == 1))
+}
+
+/// The sign-in is so early that Windows may not have its desktop yet. Until its taskbar shows there is nowhere to put
+/// a sign or a bar, so this waits for it, and never longer than a slow PC needs.
+pub fn await_desktop() {
+    let since = std::time::Instant::now();
+    loop {
+        let taskbar = unsafe { FindWindowW(windows::core::w!("Shell_TrayWnd"), None) };
+        let waited = since.elapsed().as_secs();
+        // There but not to be seen: something else has put it away, and that is no reason to wait on.
+        if taskbar.is_ok_and(|t| unsafe { IsWindowVisible(t) }.as_bool() || waited >= 3) || waited >= 30 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
 // ---------------------------------------------------------------- background work
 
 type Task = Box<dyn FnOnce() + Send>;

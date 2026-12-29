@@ -31,6 +31,7 @@ const T_SUSPEND: usize = 1;
 const T_UPDATE: usize = 2;
 const T_SNIPT: usize = 3;
 const T_RETRY: usize = 4;
+static BEGUN: AtomicU64 = AtomicU64::new(0);
 const T_UNVEIL: usize = 5;
 const T_RESTART: usize = 6;
 const T_FRONT: usize = 7;
@@ -1172,7 +1173,8 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
             if settings::get().early && !TEST_DOWN.swap(true, Relaxed) {
                 return navigate();
             }
-            timer(T_RETRY, 15000);
+            // right after a sign-in the network may still be on its way
+            timer(T_RETRY, if ticks().wrapping_sub(BEGUN.load(Relaxed)) < 60000 { 1500 } else { 15000 });
             if shown() {
                 hide_bar();
                 tray(NIM_MODIFY, Some("No connection. Typt needs the internet the first time it opens."));
@@ -1438,7 +1440,11 @@ pub fn run() {
     unsafe {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         let first = arguments.first().map_or("", |a| a.as_str());
-        let hidden = arguments.iter().take(2).any(|a| a == "hidden");
+        let early = first == "--signin"; // the task at the sign-in, long before Windows gets to what stands under "Run"
+        if early && !wanted_at_sign_in() {
+            return;
+        }
+        let hidden = early || arguments.iter().take(2).any(|a| a == "hidden");
         _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         // the installer, or Typt's own removal: Typt in place of Windows' keys, or Windows' keys back. No window.
         if first == "--default" || first == "default" {
@@ -1532,6 +1538,9 @@ pub fn run() {
         for work in [&APP_WORK, &FILE_WORK, &SEE_WORK, &NET_WORK, &CLIP_WORK] {
             work.start();
         }
+        if early {
+            await_desktop();
+        }
         clip::load();
         _ = std::fs::remove_file(format!("{}\\clients.txt", settings::folder())); // from the test versions that had client folders
         // the list of every drive is read on a thread of its own: a big one takes a moment, and the first bar should not wait for it
@@ -1546,6 +1555,7 @@ pub fn run() {
         if !hot(true) {
             tray(NIM_MODIFY, Some("Another program is using this shortcut. Close it, or pick another one in Settings."));
         }
+        BEGUN.store(ticks(), Relaxed);
         start_engine();
         timer(T_UPDATE, 60000);
         if !hidden {

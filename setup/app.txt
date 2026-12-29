@@ -11,6 +11,8 @@ class = KashkoolTool, KashkoolBar
 run = Typt
 run with = hidden
 start = yes
+# What the program is run with in the moment someone signs in, by a task: long before Windows gets to "Run".
+early = --signin
 # Where the settings are. They stay through updates and removal, unless the person asks otherwise.
 settings = %LOCALAPPDATA%\Typt
 # A second box in the installer, at a first installing only. Ticked, Typt is run once with "default on", unticked with
