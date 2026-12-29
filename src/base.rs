@@ -19,6 +19,7 @@ pub const WM_UPDATED: u32 = WM_APP + 6;
 pub const WM_LISTED: u32 = WM_APP + 7;
 /// Another copy, started with "default on" or "default off", asks this one to take or give back Windows' keys.
 pub const WM_KEYS: u32 = WM_APP + 9;
+pub const WM_HAND: u32 = WM_APP + 12;
 /// Something in the clipboard history changed: save it in a moment.
 pub const WM_CLIPPED: u32 = WM_APP + 8;
 

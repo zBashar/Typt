@@ -41,7 +41,7 @@ const T_PASTE: usize = 10;
 const T_WINS: usize = 11;
 const T_KEYS: usize = 12;
 const T_HOT: usize = 13;
-static HANDED: AtomicU64 = AtomicU64::new(0); // when the page was last given the keys
+static HANDING: AtomicBool = AtomicBool::new(false); // the page is about to be given the keys
 static ANSWERED: AtomicBool = AtomicBool::new(true); // the page has said something since the bar was asked for
 const M_OPEN: usize = 1;
 const M_SETTINGS: usize = 2;
@@ -129,13 +129,19 @@ fn navigate() {
 
 fn focus_page() {
     // until the page is there the keys stay with the bar, so that Escape still closes it
-    // Handed over once for each opening: Windows hands over by itself when the bar comes to the front, and a second time
-    // right after it makes the program and the page wait for each other, for five seconds.
-    if LOADED.load(Relaxed)
-        && ticks().wrapping_sub(HANDED.load(Relaxed)) > 1000
+    if LOADED.load(Relaxed) && !HANDING.swap(true, Relaxed) {
+        unsafe { _ = PostMessageW(Some(bar()), WM_HAND, WPARAM(0), LPARAM(0)) }
+    }
+}
+
+/// Gives the keys to the page, if the bar still has them. Never in the middle of the bar's coming to the front: the page
+/// loses them again there, and a second time right after it makes the program and the page wait for each other for five
+/// seconds.
+fn hand_over() {
+    HANDING.store(false, Relaxed);
+    if shown() && LOADED.load(Relaxed) && unsafe { GetFocus() } == bar()
         && let Some(c) = controller()
     {
-        HANDED.store(ticks(), Relaxed);
         unsafe { _ = c.MoveFocus(0) }
     }
 }
@@ -559,7 +565,6 @@ pub fn hide_bar() {
     no_timer(T_FRONT);
     no_timer(T_UNVEIL);
     answered();
-    HANDED.store(0, Relaxed);
     unsafe { _ = ShowWindow(bar(), SW_HIDE) }
     pane(None);
     to_page("{\"type\":\"hid\"}".into());
@@ -1305,6 +1310,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
                 }
             }
             WM_SETFOCUS => focus_page(),
+            WM_HAND => hand_over(),
             WM_KEYDOWN if w.0 == VK_ESCAPE.0 as usize => hide_bar(), // only while the page is not there yet
             WM_PAGE => {
                 let json = Box::from_raw(l.0 as *mut HSTRING);
@@ -1411,6 +1417,7 @@ fn on_timer(which: usize) {
             let front = GetForegroundWindow();
             if front == bar() {
                 IN_FRONT.store(true, Relaxed);
+                focus_page(); // in case the keys did not get there
             } else if !front.is_invalid() && IN_FRONT.load(Relaxed) {
                 return hide_bar();
             } else {

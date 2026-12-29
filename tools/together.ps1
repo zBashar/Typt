@@ -12,6 +12,7 @@ public static class W {
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+ [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
@@ -60,6 +61,7 @@ $places = @{ Dockt = "$work\dockt\settings.txt"; Kept = "$work\kept\settings.txt
 $folder = "$work\Dune"; mkdir "$folder\Logo", "$folder\Posts", "$folder\Menu" -Force | Out-Null; 'a', 'b' | ForEach-Object { "notes $_" | Out-File "$folder\Notes $_.txt" }
 
 function Typt { [W]::IsWindowVisible([W]::FindWindow('KashkoolBar', [NullString]::Value)) }
+function Tall { $b = New-Object W+R; [void][W]::GetWindowRgnBox([W]::FindWindow('KashkoolBar', [NullString]::Value), [ref]$b); $b.b - $b.t -gt 150 }
 function Bar { With 0x11, 0x12 0x20 }        # Ctrl+Alt+Space
 function Menu { With @(0x11) 0x2C }          # Ctrl+PrtSc
 function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyContinue; if ($t -match '(?m)^(kit_style|look)=(.+?)\s*$') { $matches[2] } else { '(none)' } }
@@ -78,8 +80,10 @@ foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction Sil
 # the first time with its page
 $words = 'dune', 'logo', 'menu'
 foreach ($n in 0..2) {
-  Bar; Check "Typt opens, time $($n + 1)" (Until 4 { Typt }); $t = [Diagnostics.Stopwatch]::StartNew(); Say $words[$n] 900; Shot "first-$n"; if (-not $n) { $t.Stop(); Start-Sleep 2; Shot 'first-later'; $t.Start() }; Say '{ESC}'; Say '{ESC}'
-  Check "it answers at once and closes with Escape, time $($n + 1)" ((Until 2 { -not (Typt) }) -and $t.ElapsedMilliseconds -lt 4500); Start-Sleep 5
+  Bar; Check "Typt opens, time $($n + 1)" (Until 4 { Typt }); $t = [Diagnostics.Stopwatch]::StartNew(); Say $words[$n] 900; Shot "first-$n"
+  Check "the letters typed at once are there, time $($n + 1)" (Tall) # with an answer the bar is taller
+  Say '{ESC}'; Say '{ESC}'
+  Check "it closes with Escape at once, time $($n + 1)" ((Until 2 { -not (Typt) }) -and $t.ElapsedMilliseconds -lt 4500); Start-Sleep 5
 }
 if (Typt) { Bar }
 
