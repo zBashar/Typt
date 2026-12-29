@@ -5,15 +5,7 @@ $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public struct GTI { public int cb, flags; public IntPtr active, focus, capture, menu, move, caret; public int l,t,r,b; }
 public static class W {
- [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint t, ref GTI g);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
- [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
- public delegate bool E(IntPtr h, IntPtr l);
- [DllImport("user32.dll")] public static extern bool EnumWindows(E e, IntPtr l);
- public static string Cls(IntPtr h) { var s = new System.Text.StringBuilder(200); GetClassName(h, s, 200); uint p; GetWindowThreadProcessId(h, out p); return h + "/" + s + "/" + p; }
- public static string Hung() { var o = ""; EnumWindows((h, l) => { if (IsHungAppWindow(h)) o += Cls(h) + " "; return true; }, IntPtr.Zero); return o; }
  [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
@@ -74,28 +66,72 @@ function Bar { With 0x11, 0x12 0x20 }        # Ctrl+Alt+Space
 function Menu { With @(0x11) 0x2C }          # Ctrl+PrtSc
 function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyContinue; if ($t -match '(?m)^(kit_style|look)=(.+?)\s*$') { $matches[2] } else { '(none)' } }
 
+Start-Process "$work\Dockt.exe"; Start-Sleep 6
+Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'
+Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
+Start-Process "$work\Kept.exe" "`"$folder`""
+Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
+# asked for while its page is still loading: Escape closes it all the same
+Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
+Start-Sleep 40
+$names = 'Dockt', 'Kept', 'snipt', 'Typt'
+foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
 
-function Go($name, [switch]$early) {
-  $f = "$work\trace-$name.txt"; $env:TYPT_TRACE = $f
-  Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
-  [void](Until 30 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero }); Start-Sleep 1
-  if ($early) { Bar; Say '{ESC}' }
-  $text = { $t = New-Object IO.StreamReader ([IO.File]::Open($f, 'Open', 'Read', 'ReadWrite')); $t.ReadToEnd(); $t.Close() }
-  "$name ready: $(Until 60 { (& $text) -match 'page: ready' })"; Start-Sleep 5
-  $h = [W]::FindWindow('KashkoolBar', [NullString]::Value); $p = 0; $th = [W]::GetWindowThreadProcessId($h, [ref]$p)
-  $eng = Get-CimInstance Win32_Process -Filter "ParentProcessId=$p" | Where-Object Name -match webview
-  "$name Typt $p, engine $($eng.ProcessId)"
-  Bar; $t = [Diagnostics.Stopwatch]::StartNew(); [System.Windows.Forms.SendKeys]::SendWait('dune')
-  while ($t.ElapsedMilliseconds -lt 8000) {
-    $g = New-Object GTI; $g.cb = [Runtime.InteropServices.Marshal]::SizeOf($g); [void][W]::GetGUIThreadInfo($th, [ref]$g)
-    $u = (Get-Process -Id $eng.ProcessId).Threads | Sort-Object StartTime | Select-Object -First 1
-    "SEE $name $(Get-Date -Format 'mm:ss.fff') tall $(Tall) active $([W]::Cls($g.active)) focus $([W]::Cls($g.focus)) hung $([W]::Hung()) engine thread $($u.ThreadState) $($u.WaitReason)"
-    Start-Sleep -Milliseconds 500
-  }
-  Say '{ESC}'; Say '{ESC}'; Start-Sleep 1
-  (& $text) -split "`n" | ForEach-Object { "SEE $name T $_" }
-  Stop-Process -Id $p; Start-Sleep 3
+# the first time with its page
+# The very first letters on a new machine take seconds in the web engine, with the keys already in the right place and
+# whatever program asks. They have to arrive all the same; from then on everything has to be there at once.
+Bar; $t = [Diagnostics.Stopwatch]::StartNew(); Say 'dune' 0; Check 'the very first letters arrive' (Until 20 { Tall }); "after $($t.ElapsedMilliseconds) ms"
+Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) }); Start-Sleep 3
+$words = 'dune', 'logo', 'menu'
+foreach ($n in 0..2) {
+  Bar; Check "Typt opens, time $($n + 1)" (Until 4 { Typt }); $t = [Diagnostics.Stopwatch]::StartNew(); Say $words[$n] 900; Shot "first-$n"
+  Check "the letters typed at once are there, time $($n + 1)" (Tall) # with an answer the bar is taller
+  Say '{ESC}'; Say '{ESC}'
+  Check "it closes with Escape at once, time $($n + 1)" ((Until 2 { -not (Typt) }) -and $t.ElapsedMilliseconds -lt 4500); Start-Sleep 5
 }
-Go 'alone'; Go 'again'
-Start-Process "$work\Dockt.exe"; Start-Sleep 6; Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'; Start-Process "$work\Kept.exe" "`"$folder`""; Start-Sleep 5
-Go 'all'; Go 'early' -early
+if (Typt) { Bar }
+
+# 1  each one of the eight, given to all as "Make it universal" does it
+$stamp = 4102444800; $dark = 1
+foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'Kashkool', 'Frosted') {
+  $stamp++; $dark = 1 - $dark
+  "look=$look`r`ncolour=`r`ndark=$dark`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii
+  Start-Sleep 4
+  $file = $look.ToLower().Replace(' ', '-')
+  Bar; $open = Until 4 { Typt }; Say 'dune' 1300; Shot "$file-typt"
+  Say '{ESC}'; Say '{ESC}'; $shut = Until 3 { -not (Typt) }
+  Menu; Start-Sleep 1; $snipt = (Front) -eq 'snipt'; Shot "$file-snipt"; Say '{ESC}' 900
+  $all = foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { "$n $(Worn $n)" }
+  Check "$look reaches all four: $($all -join ', ')" (-not ($all | Where-Object { $_ -notmatch " $look$" }))
+  Check "$look`: Typt opens and closes, Snipt's menu opens ($open, $shut, $snipt; in front: $(Front))" ($open -and $shut -and $snipt)
+}
+
+# 2  chosen by hand in Typt and made universal there: the others go with it
+Bar; [void](Until 4 { Typt }); With @(0x11) 0xBC; Start-Sleep 2
+Say '{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 2000; Shot page; Say '{LEFT}' 1200; Shot pointed; Say '{ENTER}' 1500; Shot chosen
+Say '{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 1500
+Say '{ESC}'; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
+Start-Sleep 4; Menu; Start-Sleep 1; Say '{ESC}'
+"Shared: $((Get-Content "$work\style\style.txt") -join ' ')"
+$mine = Worn 'Typt'; $all = foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { "$n $(Worn $n)" }
+Check "chosen in Typt, worn by all: $($all -join ', ')" ($mine -ne 'Frosted' -and -not ($all | Where-Object { $_ -notmatch " $mine$" }))
+
+# 3  still well after all that
+foreach ($n in $names) {
+  $p = Get-Process $n -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
+  Check "$n still runs and answers: $([int]($p.WorkingSet64 / 1MB)) MB" ($p -and $p.Responding)
+}
+# the first time Typt and Kept read every drive for their search; after that all four must be quiet
+$files = New-Object Files 'C:\'
+foreach ($round in 1..6) {
+  $files.Count = 0
+  $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
+  $used = foreach ($n in $names) { [math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 5, 1) }
+  "At rest, % of one core: $((0..3 | ForEach-Object { "$($names[$_]) $($used[$_])" }) -join ', '); files that came or went: $($files.Count)"
+  if (($used | Measure-Object -Maximum).Maximum -lt 1) { break }
+}
+"Where: $(($files.Where.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+foreach ($n in 'Typt', 'Kept') { "$n, its busiest threads (seconds): $(((Get-Process $n).Threads | Sort-Object TotalProcessorTime -Descending | Select-Object -First 5 | ForEach-Object { [math]::Round($_.TotalProcessorTime.TotalSeconds, 1) }) -join ', ')" }
+Get-ChildItem "$work\dockt\crash.txt", "$work\kept\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { "FAIL  $($_.FullName): $(Get-Content $_ -Raw)"; $failed++ }
+Shot end
+"$failed failed"; exit [int]($failed -gt 0)
