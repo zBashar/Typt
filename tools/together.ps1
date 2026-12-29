@@ -92,7 +92,7 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
 
 # 2  chosen by hand in Typt and made universal there: the others go with it
 Bar; [void](Until 4 { Typt }); With @(0x11) 0xBC; Start-Sleep 2
-Say '{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 2000; Shot page; Say '{LEFT}' 1200; Shot tried; Say '{ENTER}' 1500; Shot chosen
+Say '{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 2000; Shot page; Say '{LEFT}' 1200; Shot pointed; Say '{ENTER}' 1500; Shot chosen
 Say '{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 1500
 Say '{ESC}'; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
 Start-Sleep 4; Menu; Start-Sleep 1; Say '{ESC}'

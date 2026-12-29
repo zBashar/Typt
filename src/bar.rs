@@ -548,9 +548,6 @@ pub fn hide_bar() {
     }
     VEILED.store(false, Relaxed);
     IN_FRONT.store(false, Relaxed);
-    if crate::style::try_on(None) {
-        wear(); // a style only tried on does not stay
-    }
     watch_mouse(false);
     no_timer(T_FRONT);
     no_timer(T_UNVEIL);
@@ -912,12 +909,6 @@ pub fn message(text: &str) {
         }
         // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
         // the styles of the kit. Alone: the page asks what to wear. With a name: that style was chosen here.
-        "try" => {
-            // moving over the cards: worn at once, written nowhere
-            if crate::style::try_on(Some(arg(1).as_str()).filter(|n| !n.is_empty())) {
-                wear();
-            }
-        }
         "undo" => {
             crate::style::undo();
             wear();

@@ -13,23 +13,12 @@ use windows::core::w;
 /// When the shared file was last looked at.
 static WRITTEN: AtomicU64 = AtomicU64::new(0);
 
-/// The style tried on while someone moves over the cards: worn, but not chosen and written nowhere.
-static TRIED: Mutex<Option<String>> = Mutex::new(None);
 /// What was chosen before, newest last, for the way back; and how it was before a colour began to be pulled.
 static BEFORE: Mutex<Vec<Own>> = Mutex::new(Vec::new());
 static PULLED: Mutex<Option<Own>> = Mutex::new(None);
 
 fn own() -> Own {
     settings::get().kit
-}
-
-/// What Typt wears now: the style tried on, or else the chosen one.
-fn worn() -> Own {
-    let own = own();
-    match TRIED.lock().unwrap().as_ref() {
-        Some(name) => Own { look: name.clone(), ..own },
-        None => own,
-    }
 }
 
 /// Windows' accent colour, the shade for light and the one for dark.
@@ -52,7 +41,7 @@ pub fn look() -> Tints {
     let dark = windows_dark();
     // "Transparency effects" switched off in Windows' settings counts for Typt too
     let see_through = reg_number(THEMES, "EnableTransparency") != Some(0);
-    kit::tints(&worn(), dark, accent(), see_through)
+    kit::tints(&own(), dark, accent(), see_through)
 }
 
 /// The colour Windows lays over the blurred desktop behind the bar: alpha, blue, green, red.
@@ -63,7 +52,7 @@ pub fn pane(t: &Tints) -> u32 {
 /// What the page needs to wear the style and to offer the others: one message.
 pub fn message() -> String {
     let back = BEFORE.lock().unwrap().last().map(|o| o.style().name).unwrap_or("");
-    crate::wear::message(&worn(), &look(), windows_dark(), own().style().name, back)
+    crate::wear::message(&own(), &look(), windows_dark(), back)
 }
 
 /// Goes with the style the programs share, if it is another one now. True: Typt looks different from here on.
@@ -86,7 +75,6 @@ pub fn follow() -> bool {
 pub fn choose(look: Option<&str>, colour: Option<Option<u32>>, dark: Option<Option<bool>>, keep: bool) {
     let mut own = own();
     let was = own.clone();
-    *TRIED.lock().unwrap() = None;
     let name = look.map(str::to_string).unwrap_or(own.look.clone());
     own.chose(&name, colour.unwrap_or(own.colour), dark.unwrap_or(own.dark), false);
     let before = PULLED.lock().unwrap().take().unwrap_or(was);
@@ -105,18 +93,8 @@ pub fn choose(look: Option<&str>, colour: Option<Option<u32>>, dark: Option<Opti
     }
 }
 
-/// Tries a style on without choosing it; None: back to the chosen one. True: Typt looks different from here on.
-pub fn try_on(name: Option<&str>) -> bool {
-    let name = name.filter(|n| kit::find(n).is_some() && *n != own().style().name).map(str::to_string);
-    let mut tried = TRIED.lock().unwrap();
-    let new = *tried != name;
-    *tried = name;
-    new
-}
-
 /// Takes the last choice back: the style, its colour, light or dark, and whether Typt went with the others.
 pub fn undo() {
-    *TRIED.lock().unwrap() = None;
     let Some(before) = BEFORE.lock().unwrap().pop() else { return };
     settings::change(|s| s.kit = before);
     settings::save();

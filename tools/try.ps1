@@ -151,10 +151,10 @@ Say 'photo day' 2000
 Ctl 0x4B; Start-Sleep 1; Shot actions; Say '{ESC}' 600
 if (-not (Open)) { Hot }
 Ctl 0xBC; Start-Sleep 1; Shot settings
-# the styles of the kit: Enter on the line shows all eight. Moving onto one tries it on, Enter takes it, Ctrl+Z brings the last one back
+# the styles of the kit: Enter on the line shows all eight. Moving onto one changes nothing, Enter takes it, Ctrl+Z brings the last one back
 Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500; Shot style-choose
-Say '{RIGHT}' 1500; Shot style-tried
-Check 'a style only tried on is not chosen' ((Get-Content "$data\settings.ini" -Raw) -notmatch 'kit_style=Mac')
+Say '{RIGHT}' 1500; Shot style-pointed
+Check 'moving onto a style does not choose it' ((Get-Content "$data\settings.ini" -Raw) -notmatch 'kit_style=Mac')
 Say '{ENTER}' 1500; Shot style-chosen
 $ini = Get-Content "$data\settings.ini" -Raw
 Check 'a style chosen here is its own' ($ini -match 'kit_style=Mac' -and $ini -match 'kit_style_follow=0')
