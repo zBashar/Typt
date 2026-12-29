@@ -12,7 +12,6 @@ public static class W {
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
- [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);
@@ -77,7 +76,7 @@ $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
 
 # the first time with its page
-Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) });
+Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Start-Sleep 3; Shot 'watch-later'; Say 'x' 1000; Shot 'watch-more'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) });
 if (Typt) { Bar }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
