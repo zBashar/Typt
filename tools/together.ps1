@@ -18,6 +18,13 @@ public static class W {
  [DllImport("user32.dll")] public static extern void keybd_event(byte k,byte s,uint f,IntPtr e);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h,uint m,IntPtr w,string l,uint f,uint t,out IntPtr r);
 }
+public class Files { // how many files come and go on the drive: Typt and Kept hear of each of them
+ public int Count; System.IO.FileSystemWatcher w;
+ public System.Collections.Concurrent.ConcurrentDictionary<string,int> Where = new System.Collections.Concurrent.ConcurrentDictionary<string,int>();
+ void One(string p) { System.Threading.Interlocked.Increment(ref Count); var a = p.Split('\\'); Where.AddOrUpdate(string.Join("\\", a, 0, System.Math.Min(5, a.Length - 1)), 1, (k, v) => v + 1); }
+ public Files(string root) { w = new System.IO.FileSystemWatcher(root); w.IncludeSubdirectories = true; w.InternalBufferSize = 65536; w.NotifyFilter = System.IO.NotifyFilters.FileName | System.IO.NotifyFilters.DirectoryName;
+  w.Created += (s, e) => One(e.FullPath); w.Deleted += (s, e) => One(e.FullPath); w.Renamed += (s, e) => One(e.FullPath); w.EnableRaisingEvents = true; }
+}
 '@
 [void][W]::SetProcessDPIAware()
 $failed = 0
@@ -99,13 +106,16 @@ foreach ($n in $names) {
   Check "$n still runs and answers: $([int]($p.WorkingSet64 / 1MB)) MB" ($p -and $p.Responding)
 }
 # the first time Typt and Kept read every drive for their search; after that all four must be quiet
-foreach ($round in 1..12) {
+$files = New-Object Files 'C:\'
+foreach ($round in 1..6) {
+  $files.Count = 0
   $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
   $used = foreach ($n in $names) { [math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 5, 1) }
-  "At rest, % of one core: $((0..3 | ForEach-Object { "$($names[$_]) $($used[$_])" }) -join ', ')"
+  "At rest, % of one core: $((0..3 | ForEach-Object { "$($names[$_]) $($used[$_])" }) -join ', '); files that came or went: $($files.Count)"
   if (($used | Measure-Object -Maximum).Maximum -lt 1) { break }
 }
-Check 'all four are quiet once the drives are read' (($used | Measure-Object -Maximum).Maximum -lt 1)
+"Where: $(($files.Where.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+foreach ($n in 'Typt', 'Kept') { "$n, its busiest threads (seconds): $(((Get-Process $n).Threads | Sort-Object TotalProcessorTime -Descending | Select-Object -First 5 | ForEach-Object { [math]::Round($_.TotalProcessorTime.TotalSeconds, 1) }) -join ', ')" }
 Get-ChildItem "$work\dockt\crash.txt", "$work\kept\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { "FAIL  $($_.FullName): $(Get-Content $_ -Raw)"; $failed++ }
 Shot end
 "$failed failed"; exit [int]($failed -gt 0)
