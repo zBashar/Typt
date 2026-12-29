@@ -131,7 +131,9 @@ fn focus_page() {
     if LOADED.load(Relaxed)
         && let Some(c) = controller()
     {
+        trace("MoveFocus");
         unsafe { _ = c.MoveFocus(0) }
+        trace("MoveFocus done");
     }
 }
 
@@ -535,16 +537,20 @@ fn outside() -> bool {
 /// Windows gives the keyboard to the program that had the last key press, so press nothing and ask again.
 fn to_front() -> bool {
     unsafe {
-        if SetForegroundWindow(bar()).as_bool() && GetForegroundWindow() == bar() {
+        let ok = SetForegroundWindow(bar()).as_bool();
+        trace(&format!("front asked: {ok}"));
+        if ok && GetForegroundWindow() == bar() {
             return true;
         }
         SendInput(&[INPUT { r#type: INPUT_MOUSE, ..Default::default() }], size_of::<INPUT>() as i32);
         _ = SetForegroundWindow(bar());
+        trace("front asked again");
         GetForegroundWindow() == bar()
     }
 }
 
 pub fn hide_bar() {
+    trace("hide");
     if !SHOWN.swap(false, Relaxed) {
         return;
     }
@@ -559,6 +565,23 @@ pub fn hide_bar() {
     to_page("{\"type\":\"hid\"}".into());
     HIDDEN_AT.store(ticks(), Relaxed);
     timer(T_SUSPEND, 1500);
+}
+
+pub fn trace(what: &str) {
+    static TO: std::sync::LazyLock<Option<std::sync::mpsc::Sender<String>>> = std::sync::LazyLock::new(|| {
+        let path = std::env::var("TYPT_TRACE").ok()?;
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let mut f = std::fs::File::create(path).unwrap();
+            for l in rx { _ = writeln!(f, "{l}"); }
+        });
+        Some(tx)
+    });
+    if let Some(t) = &*TO {
+        let n = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        _ = t.send(format!("{:02}:{:02}.{:03} {what}", n.wMinute, n.wSecond, n.wMilliseconds));
+    }
 }
 
 /// Where the bar belongs on the screen with the pointer, and how large that screen draws.
@@ -591,58 +614,84 @@ fn answered() {
 }
 
 pub fn show_bar(view: &str) {
+    trace("show");
     // the style the programs share may be another one by now, or Windows went dark or light
     if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
         wear();
+        trace("show 1 after wear();");
     }
     unsafe {
         let front = GetForegroundWindow();
+        trace("show 2 after let front = GetForegroundWindow();");
         if !front.is_invalid() && front != bar() {
             FRONT.store(front.0 as isize, Relaxed);
         }
+        trace("show 3 after ");
         no_timer(T_SUSPEND);
+        trace("show 4 after no_timer(T_SUSPEND);");
         let (r, dpi) = stand();
+        trace("show 5 after let (r, dpi) = stand();");
         let height = r.bottom - r.top;
+        trace("show 6 after let height = r.bottom - r.top;");
         let room = height - px(7.);
+        trace("show 7 after let room = height - px(7.);");
         // for liquid glass: what is on the screen where the bar comes, unless the bar itself has only just gone from there
         if !shown() && ticks().wrapping_sub(HIDDEN_AT.load(Relaxed)) > 60 {
             glass::look(&RECT { left: r.left, top: r.top, right: r.right, bottom: r.top + height }, dpi as f32 / 96.);
         }
+        trace("show 8 after ");
         if GLASS.load(Relaxed) && LOADED.load(Relaxed) && !shown() {
             VEILED.store(true, Relaxed);
             timer(T_UNVEIL, 150);
         }
+        trace("show 9 after ");
         _ = SetWindowPos(bar(), Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, height, SWP_NOACTIVATE);
+        trace("show 10 after _ = SetWindowPos(bar(), Some(HWND_TOPMOST), r");
         shape();
+        trace("show 11 after shape();");
         fit();
+        trace("show 12 after fit();");
         if let Some(c) = controller() {
             _ = c.SetIsVisible(true.into()); // showing it also wakes a sleeping page
         }
+        trace("show 13 after ");
         if !LOADED.load(Relaxed) {
             navigate();
         }
+        trace("show 14 after ");
         SHOWN.store(true, Relaxed);
+        trace("show 15 after SHOWN.store(true, Relaxed);");
         // a page that has not answered yet cannot close the bar: until then Escape comes to the program
         if ANSWERED.swap(false, Relaxed) {
             _ = RegisterHotKey(Some(bar()), 3, MOD_NOREPEAT, VK_ESCAPE.0 as u32);
         }
+        trace("show 16 after ");
         _ = ShowWindow(bar(), SW_SHOW);
+        trace("show 17 after _ = ShowWindow(bar(), SW_SHOW);");
         shape(); // once more now that it shows: the pane of glass only comes with a bar that is there
         watch_mouse(true);
+        trace("show 18 after watch_mouse(true);");
         IN_FRONT.store(to_front(), Relaxed);
+        trace("show 19 after IN_FRONT.store(to_front(), Relaxed);");
         timer(T_FRONT, 300);
+        trace("show 20 after timer(T_FRONT, 300);");
         // Only while there is no page. Taken back from a page that is just being given the keys, Windows lets the two
         // wait for each other, for five seconds.
         if !LOADED.load(Relaxed) {
             _ = SetFocus(Some(bar()));
         }
+        trace("show 21 after ");
         focus_page();
+        trace("show 22 after focus_page();");
         to_page(format!("{{\"type\":\"show\",\"view\":\"{view}\",\"max\":{}}}", (room as f64 * 96.0 / dpi as f64) as i32));
+        trace("show 23 after to_page(format!(type:show,view");
         if APPS_AT.load(Relaxed) == 0 || ticks() - APPS_AT.load(Relaxed) > 300_000 {
             APPS_AT.store(ticks(), Relaxed);
             APP_WORK.add(apps::list, false);
         }
+        trace("show 24 after ");
         send_state();
+        trace("show 25 after send_state();");
     }
 }
 
@@ -815,6 +864,7 @@ pub fn message(text: &str) {
     let app = |id: &str| known().apps.contains(id);
     let switch = |i: usize| arg(i) == "1";
     answered();
+    trace(&format!("page: {}", text.chars().take(40).collect::<String>()));
     match parts[0].as_str() {
         "ready" => {
             READY.store(true, Relaxed);
@@ -1245,6 +1295,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             take_keys(); // Windows' own bar started again: it may have let go of its keys
             return LRESULT(0);
         }
+        if shown() || matches!(message, WM_ACTIVATE | WM_SETFOCUS | WM_KILLFOCUS | WM_HOTKEY) { trace(&format!("message {message:#x} {:#x} insend {}", w.0, InSendMessage().as_bool())); }
         match message {
             WM_HOTKEY if w.0 == 3 => hide_bar(),
             WM_HOTKEY => {
@@ -1374,6 +1425,7 @@ fn on_copy() {
 }
 
 fn on_timer(which: usize) {
+    trace(&format!("timer {which}"));
     match which {
         T_SUSPEND if BUSY.load(Relaxed) => timer(T_SUSPEND, 20000),
         T_SUSPEND if !shown() => {
