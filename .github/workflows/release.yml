@@ -81,6 +81,19 @@ jobs:
       - name: The real window, after taking over from the C++ version
         shell: pwsh
         run: ./tools/try.ps1
+  # Dockt, Kept and Snipt come from their own test versions, so a fault there does not hold Typt back.
+  together:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: typt
+      - name: All four programs of the kit on one desktop
+        shell: pwsh
+        run: ./tools/together.ps1
   publish:
     needs: [build, test, window, setup-test]
     if: needs.build.outputs.publish == 'true'

@@ -40,6 +40,7 @@ Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyConti
 $work = "$env:TEMP\together"; mkdir "$work\dockt", "$work\kept", "$work\style" -Force | Out-Null
 $env:KASHKOOL_STYLE = "$work\style"; $env:DOCKT_FOLDER = "$work\dockt"; $env:KEPT_FOLDER = "$work\kept"; $env:DOCKT_QUIET = '1'; $env:KEPT_QUIET = '1'
 foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') {
+  if ($n -eq 'Typt' -and (Test-Path 'build\Typt.exe')) { Copy-Item 'build\Typt.exe' $work; "Typt as just built"; continue }
   $file = if ($n -eq 'Snipt') { 'snipt.exe' } else { "$n.exe" }
   Invoke-WebRequest "https://github.com/zBashar/$n/releases/download/test/$file" -OutFile "$work\$file"
   "$n $((Get-Item "$work\$file").VersionInfo.ProductVersion)"
@@ -56,7 +57,9 @@ Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'
 Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 Start-Process "$work\Kept.exe" "`"$folder`""
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
-Start-Sleep 20
+# asked for while its page is still loading: Escape closes it all the same
+Bar; Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
+Start-Sleep 40
 $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
 
@@ -81,8 +84,8 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
 }
 
 # 2  chosen by hand in Typt and made universal there: the others go with it
-Bar; [void](Until 4 { Typt }); With 0x11 0xBC; Start-Sleep 1
-Say '{DOWN}{DOWN}{DOWN}' 500; Say '{ENTER}' 1500; Say '{LEFT}' 700; Say '{ENTER}' 1500; Shot chosen
+Bar; [void](Until 4 { Typt }); With @(0x11) 0xBC; Start-Sleep 2
+Say '{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 2000; Shot page; Say '{LEFT}' 1200; Shot tried; Say '{ENTER}' 1500; Shot chosen
 Say '{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 1500
 Say '{ESC}'; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
 Start-Sleep 4; Menu; Start-Sleep 1; Say '{ESC}'
@@ -95,8 +98,8 @@ foreach ($n in $names) {
   $p = Get-Process $n -ErrorAction SilentlyContinue | Sort-Object WorkingSet64 -Descending | Select-Object -First 1
   Check "$n still runs and answers: $([int]($p.WorkingSet64 / 1MB)) MB" ($p -and $p.Responding)
 }
-$before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 10
-foreach ($n in $names) { "$n at rest: $([math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 10, 1)) % of one core" }
+Start-Sleep 15; $before = @{}; foreach ($n in $names) { $before[$n] = (Get-Process $n | Measure-Object CPU -Sum).Sum }; Start-Sleep 20
+foreach ($n in $names) { "$n at rest: $([math]::Round(((Get-Process $n | Measure-Object CPU -Sum).Sum - $before[$n]) * 5, 1)) % of one core" }
 Get-ChildItem "$work\dockt\crash.txt", "$work\kept\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { "FAIL  $($_.FullName): $(Get-Content $_ -Raw)"; $failed++ }
 Shot end
 "$failed failed"; exit [int]($failed -gt 0)

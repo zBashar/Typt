@@ -125,7 +125,10 @@ fn navigate() {
 }
 
 fn focus_page() {
-    if let Some(c) = controller() {
+    // until the page is there the keys stay with the bar, so that Escape still closes it
+    if LOADED.load(Relaxed)
+        && let Some(c) = controller()
+    {
         unsafe { _ = c.MoveFocus(0) }
     }
 }
@@ -365,6 +368,12 @@ fn wear() {
     if shown() {
         shape();
     }
+}
+
+/// What the bar shows for as long as the page is not there: the plain colour of the chosen style.
+fn loading_colour() -> COLORREF {
+    let c = crate::style::look().base;
+    COLORREF((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF)
 }
 
 /// Nothing behind the page: what it leaves empty shows the desktop.
@@ -786,6 +795,7 @@ pub fn message(text: &str) {
             LOADED.store(true, Relaxed);
             send_state();
             if shown() {
+                focus_page();
                 to_page("{\"type\":\"show\",\"view\":\"\",\"max\":0}".into());
             }
             APPS_AT.store(ticks(), Relaxed);
@@ -1174,10 +1184,7 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
             timer(T_RETRY, 1000);
         });
         _ = web.add_ProcessFailed(handler.as_raw(), &mut token);
-        navigate();
-        if shown() {
-            _ = c.MoveFocus(0);
-        }
+        navigate(); // the page asks for the keys itself once it is there
     });
     unsafe { _ = environment.CreateCoreWebView2Controller(bar(), made.as_raw()) }
 }
@@ -1267,6 +1274,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
                 }
             }
             WM_SETFOCUS => focus_page(),
+            WM_KEYDOWN if w.0 == VK_ESCAPE.0 as usize => hide_bar(), // only while the page is not there yet
             WM_PAGE => {
                 let json = Box::from_raw(l.0 as *mut HSTRING);
                 if READY.load(Relaxed)
@@ -1282,7 +1290,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
                 if GLASS.load(Relaxed) {
                     FillRect(dc, &r, HBRUSH(GetStockObject(BLACK_BRUSH).0));
                 } else {
-                    let brush = CreateSolidBrush(if DARK.load(Relaxed) { COLORREF(0x141414) } else { COLORREF(0xE1E6E6) });
+                    let brush = CreateSolidBrush(loading_colour());
                     FillRect(dc, &r, brush);
                     _ = DeleteObject(brush.into());
                 }
