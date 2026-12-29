@@ -67,7 +67,7 @@ $r = [IntPtr]::Zero; [void][N.S]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntP
 $new = (Resolve-Path build\Typt.exe).Path
 $local = $env:LOCALAPPDATA
 $home2 = "$env:TEMP\typt try"; Remove-Item $home2 -Recurse -Force -ErrorAction SilentlyContinue; mkdir $home2 | Out-Null
-$files = 'C:\Clients\Masheed\Posts'; mkdir $files -Force | Out-Null
+$files = 'C:\Clients\Dune\Posts'; mkdir $files -Force | Out-Null
 $picture = New-Object Drawing.Bitmap 1600, 900; [Drawing.Graphics]::FromImage($picture).Clear([Drawing.Color]::OrangeRed); $picture.Save("$files\Photo day.png")
 
 # 1  the C++ version, as people have it now. Its folder still has the name from before Typt, so that move is tried too.

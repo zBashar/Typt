@@ -190,7 +190,7 @@ fn main() {
     // our own list of the drives
     let base = format!("{}\\typt-test", env("SystemDrive"));
     _ = std::fs::remove_dir_all(&base);
-    for name in ["Clients\\Masheed\\Logo\\Masheed logo final.ai", "Clients\\Masheed\\Notes.txt", "Clients\\Fahad\\Guide.pdf", "Clients\\Masheed\\node_modules\\masheed.js", "عملاء\\هوية المؤسسة.psd", "logo.png"] {
+    for name in ["Clients\\Dune\\Logo\\Dune logo final.ai", "Clients\\Dune\\Notes.txt", "Clients\\Fahad\\Guide.pdf", "Clients\\Dune\\node_modules\\dune.js", "عملاء\\هوية المؤسسة.psd", "logo.png"] {
         put(&base, name, "x");
     }
     let yes = AtomicBool::new(true);
@@ -205,15 +205,15 @@ fn main() {
     check("programs can wait", DriveList::scan(std::slice::from_ref(&base), &quick, &yes, true) == made - 1 && DriveList::scan(std::slice::from_ref(&base), &quick, &yes, false) == made + 5);
     _ = std::fs::remove_file(&quick);
     _ = std::fs::remove_dir_all(format!("{base}\\Program Files"));
-    let r = t.find("MASHEED", 9, false);
-    check("folder, then file", r.0.len() == 2 && r.0[0].dir && names(&r) == ["Masheed", "Masheed logo final.ai"]);
-    check("words from the folder count", names(&t.find("masheed logo", 9, false)) == ["Masheed logo final.ai", "Logo"]);
-    let r = t.find("masheed notes", 9, false);
-    check("a file by its folder", r.0.len() == 1 && r.0[0].path == format!("{base}\\Clients\\Masheed\\Notes.txt"));
+    let r = t.find("DUNE", 9, false);
+    check("folder, then file", r.0.len() == 2 && r.0[0].dir && names(&r) == ["Dune", "Dune logo final.ai"]);
+    check("words from the folder count", names(&t.find("dune logo", 9, false)) == ["Dune logo final.ai", "Logo"]);
+    let r = t.find("dune notes", 9, false);
+    check("a file by its folder", r.0.len() == 1 && r.0[0].path == format!("{base}\\Clients\\Dune\\Notes.txt"));
     check("Arabic letters that look alike", names(&t.find("هويه المؤسسه", 9, false)) == ["هوية المؤسسة.psd"]);
-    check("leftovers are skipped", t.find("masheed.js", 9, false).0.is_empty());
-    let r = t.find("masheed", 9, true);
-    check("the whole system has them, last", r.0.len() == 3 && r.1 == 3 && r.0[2].name == "masheed.js" && t.find("node_modules", 9, false).0.is_empty() && t.find("node_modules", 9, true).0.len() == 1);
+    check("leftovers are skipped", t.find("dune.js", 9, false).0.is_empty());
+    let r = t.find("dune", 9, true);
+    check("the whole system has them, last", r.0.len() == 3 && r.1 == 3 && r.0[2].name == "dune.js" && t.find("node_modules", 9, false).0.is_empty() && t.find("node_modules", 9, true).0.len() == 1);
     check("dashes and spaces are the same", t.find("logo-final", 9, false).0.len() == 1 && t.find("final logo", 9, false).0.len() == 1);
     check("exact name first", names(&t.find("logo", 9, false))[..2] == ["Logo", "logo.png"]);
     t.close();
@@ -257,21 +257,21 @@ fn main() {
         found(if i & 1 == 1 { "readme" } else { "مرحبا e" });
     }
     println!("     one search: {} ms", (ticks() - start) / 10);
-    put(&base, "Clients\\Masheed\\Typt watch test.ai", "x");
+    put(&base, "Clients\\Dune\\Typt watch test.ai", "x");
     let wait = |ok: &dyn Fn() -> bool| (0..40).any(|_| {
         pump(100);
         ok()
     });
     check("a new file is found at once", wait(&|| found("typt watch test") == 1));
-    _ = std::fs::rename(format!("{base}\\Clients\\Masheed\\Typt watch test.ai"), format!("{base}\\Clients\\Masheed\\Typt moved test.ai"));
+    _ = std::fs::rename(format!("{base}\\Clients\\Dune\\Typt watch test.ai"), format!("{base}\\Clients\\Dune\\Typt moved test.ai"));
     check("a new name too", wait(&|| found("typt moved test") == 1 && found("typt watch test") == 0));
-    DRIVES.lock().unwrap().remove("T:\\clients\\MASHEED");
-    check("a folder that left takes its files", found("masheed") == 0 && found("guide") == 1);
-    DRIVES.lock().unwrap().add(Extra { path: "T:\\Clients\\Masheed new".into(), time: 5, dir: true });
-    DRIVES.lock().unwrap().add(Extra { path: "T:\\Clients\\Masheed new\\A.ai".into(), time: 5, dir: false });
-    check("a folder that came", found("masheed") == 1 && found("masheed a.ai") == 1);
-    DRIVES.lock().unwrap().remove("T:\\Clients\\Masheed new");
-    check("and left again", found("masheed") == 0);
+    DRIVES.lock().unwrap().remove("T:\\clients\\DUNE");
+    check("a folder that left takes its files", found("dune") == 0 && found("guide") == 1);
+    DRIVES.lock().unwrap().add(Extra { path: "T:\\Clients\\Dune new".into(), time: 5, dir: true });
+    DRIVES.lock().unwrap().add(Extra { path: "T:\\Clients\\Dune new\\A.ai".into(), time: 5, dir: false });
+    check("a folder that came", found("dune") == 1 && found("dune a.ai") == 1);
+    DRIVES.lock().unwrap().remove("T:\\Clients\\Dune new");
+    check("and left again", found("dune") == 0);
     bar::message("pics\t0");
     check("the page gets the picture list", pump(3000).starts_with("{\"type\":\"pics\",\"ok\":true"));
     bar::message("small\tC:\\Windows\\win.ini");
@@ -289,7 +289,7 @@ fn main() {
             println!("     kept: {x}");
         }
     }
-    for x in ["Hello Fahad, the files are ready", "https://example.com/a?B=1", "#FF5A1F", "Masheed_Logo_v2.ai", "D:\\Clients\\Masheed", "bashar@example.com", "25%", "rgb(20, 30, 40)", "+966 55 123 4567", "photoshop", "شعار مشيد", "2026-12-22", "compress-image"] {
+    for x in ["Hello Fahad, the files are ready", "https://example.com/a?B=1", "#FF5A1F", "Dune_Logo_v2.ai", "D:\\Clients\\Dune", "bashar@example.com", "25%", "rgb(20, 30, 40)", "+966 55 123 4567", "photoshop", "شعار مشيد", "2026-12-22", "compress-image"] {
         if clip::looks_secret(x) {
             kept_in = false;
             println!("     dropped: {x}");
