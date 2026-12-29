@@ -78,7 +78,7 @@ foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction Sil
 # the first time with its page
 $words = 'dune', 'logo', 'menu'
 foreach ($n in 0..2) {
-  Bar; Check "Typt opens, time $($n + 1)" (Until 4 { Typt }); $t = [Diagnostics.Stopwatch]::StartNew(); Say $words[$n] 900; Shot "first-$n"; Say '{ESC}'; Say '{ESC}'
+  Bar; Check "Typt opens, time $($n + 1)" (Until 4 { Typt }); $t = [Diagnostics.Stopwatch]::StartNew(); Say $words[$n] 900; Shot "first-$n"; if (-not $n) { $t.Stop(); Start-Sleep 2; Shot 'first-later'; $t.Start() }; Say '{ESC}'; Say '{ESC}'
   Check "it answers at once and closes with Escape, time $($n + 1)" ((Until 2 { -not (Typt) }) -and $t.ElapsedMilliseconds -lt 4500); Start-Sleep 5
 }
 if (Typt) { Bar }
