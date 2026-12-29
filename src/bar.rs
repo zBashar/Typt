@@ -41,6 +41,9 @@ const T_PASTE: usize = 10;
 const T_WINS: usize = 11;
 const T_KEYS: usize = 12;
 const T_HOT: usize = 13;
+const T_WARM: usize = 14;
+static WARM: AtomicBool = AtomicBool::new(false); // the page draws itself for the first time, with nothing cut out of the bar
+static ANSWERED: AtomicBool = AtomicBool::new(true); // the page has said something since the bar was asked for
 const M_OPEN: usize = 1;
 const M_SETTINGS: usize = 2;
 const M_QUIT: usize = 3;
@@ -314,7 +317,7 @@ fn the_box() -> [i32; 5] {
 /// Only the bar and its hard shadow are cut out of the window; clicks beside them reach whatever is behind.
 fn shape() {
     unsafe {
-        if VEILED.load(Relaxed) {
+        if VEILED.load(Relaxed) || WARM.load(Relaxed) {
             SetWindowRgn(bar(), Some(CreateRectRgn(0, 0, 0, 0)), true);
             pane(None);
             return;
@@ -552,6 +555,7 @@ pub fn hide_bar() {
     watch_mouse(false);
     no_timer(T_FRONT);
     no_timer(T_UNVEIL);
+    answered();
     unsafe { _ = ShowWindow(bar(), SW_HIDE) }
     pane(None);
     to_page("{\"type\":\"hid\"}".into());
@@ -559,18 +563,10 @@ pub fn hide_bar() {
     timer(T_SUSPEND, 1500);
 }
 
-pub fn show_bar(view: &str) {
+/// Where the bar belongs on the screen with the pointer, and how large that screen draws.
+fn stand() -> (RECT, u32) {
     static LAST: (AtomicI32, AtomicU32) = (AtomicI32::new(0), AtomicU32::new(0));
-    // the style the programs share may be another one by now, or Windows went dark or light
-    if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
-        wear();
-    }
     unsafe {
-        let front = GetForegroundWindow();
-        if !front.is_invalid() && front != bar() {
-            FRONT.store(front.0 as isize, Relaxed);
-        }
-        no_timer(T_SUSPEND);
         let mut p = POINT::default();
         _ = GetCursorPos(&mut p);
         let monitor = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
@@ -585,6 +581,68 @@ pub fn show_bar(view: &str) {
             LAST.1.store(dpi, Relaxed);
             rest(room);
         }
+        (r, dpi)
+    }
+}
+
+/// The page has only just loaded and has never been drawn. On a busy PC the first drawing takes seconds, and the first
+/// press of the shortcut should not wait for it. So the bar is there for a moment with nothing cut out of it.
+fn warm() {
+    if shown() || WARM.swap(true, Relaxed) {
+        return;
+    }
+    unsafe {
+        no_timer(T_SUSPEND);
+        let (r, _) = stand();
+        shape();
+        _ = SetWindowPos(bar(), Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+        fit();
+        if let Some(c) = controller() {
+            _ = c.SetIsVisible(true.into());
+        }
+        _ = ShowWindow(bar(), SW_SHOWNA);
+        if let Some(web) = web() {
+            _ = web.ExecuteScript(w!("requestAnimationFrame(()=>requestAnimationFrame(()=>chrome.webview.postMessage('drawn')))"), std::ptr::null_mut());
+        }
+    }
+    timer(T_WARM, 20000);
+}
+
+/// The page has drawn itself, or the bar is wanted now.
+fn cold() {
+    if !WARM.swap(false, Relaxed) {
+        return;
+    }
+    no_timer(T_WARM);
+    if !shown() {
+        unsafe { _ = ShowWindow(bar(), SW_HIDE) }
+        HIDDEN_AT.store(ticks(), Relaxed);
+        timer(T_SUSPEND, 1500);
+    }
+}
+
+/// From here on Escape is the page's again. Before that it is taken by the program itself, see `show_bar`.
+fn answered() {
+    if !ANSWERED.swap(true, Relaxed) {
+        unsafe { _ = UnregisterHotKey(Some(bar()), 3) }
+    }
+}
+
+pub fn show_bar(view: &str) {
+    // the style the programs share may be another one by now, or Windows went dark or light
+    if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
+        wear();
+    }
+    unsafe {
+        let front = GetForegroundWindow();
+        if !front.is_invalid() && front != bar() {
+            FRONT.store(front.0 as isize, Relaxed);
+        }
+        cold();
+        no_timer(T_SUSPEND);
+        let (r, dpi) = stand();
+        let height = r.bottom - r.top;
+        let room = height - px(7.);
         // for liquid glass: what is on the screen where the bar comes, unless the bar itself has only just gone from there
         if !shown() && ticks().wrapping_sub(HIDDEN_AT.load(Relaxed)) > 60 {
             glass::look(&RECT { left: r.left, top: r.top, right: r.right, bottom: r.top + height }, dpi as f32 / 96.);
@@ -603,6 +661,10 @@ pub fn show_bar(view: &str) {
             navigate();
         }
         SHOWN.store(true, Relaxed);
+        // a page that has not answered yet cannot close the bar: until then Escape comes to the program
+        if ANSWERED.swap(false, Relaxed) {
+            _ = RegisterHotKey(Some(bar()), 3, MOD_NOREPEAT, VK_ESCAPE.0 as u32);
+        }
         _ = ShowWindow(bar(), SW_SHOW);
         shape(); // once more now that it shows: the pane of glass only comes with a bar that is there
         watch_mouse(true);
@@ -787,6 +849,7 @@ pub fn message(text: &str) {
     let int = |i: usize| number(&arg(i));
     let app = |id: &str| known().apps.contains(id);
     let switch = |i: usize| arg(i) == "1";
+    answered();
     match parts[0].as_str() {
         "ready" => {
             READY.store(true, Relaxed);
@@ -795,12 +858,15 @@ pub fn message(text: &str) {
             if shown() {
                 focus_page();
                 to_page("{\"type\":\"show\",\"view\":\"\",\"max\":0}".into());
+            } else {
+                warm();
             }
             APPS_AT.store(ticks(), Relaxed);
             APP_WORK.add(apps::list, false);
             BUSY.store(false, Relaxed);
             FILE_WORK.add(files::send_kept, false);
         }
+        "drawn" => cold(),
         // top, height, width, shadow and how round the corners are, in real pixels
         "box" => {
             let v = [int(1) as i32, int(2) as i32, int(3) as i32, int(4) as i32, int(5) as i32];
@@ -1218,6 +1284,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             return LRESULT(0);
         }
         match message {
+            WM_HOTKEY if w.0 == 3 => hide_bar(),
             WM_HOTKEY => {
                 if shown() && GetForegroundWindow() == window { hide_bar() } else { show_bar(if w.0 == 2 { "clip" } else { "" }) }
             }
@@ -1351,6 +1418,7 @@ fn on_timer(which: usize) {
             glass::forget(); // the picture of the screen is not kept
             suspend()
         }
+        T_WARM => cold(),
         T_CLIP => on_copy(),
         T_CLIPSAVE => CLIP_WORK.add(clip::save, false),
         T_PASTE => clip::paste_now(),

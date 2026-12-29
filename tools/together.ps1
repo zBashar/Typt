@@ -88,7 +88,7 @@ function Watch($what) {
     Start-Sleep -Milliseconds 400
   }
 }
-Watch 'before'; Bar; $asked = $false; Watch 'first'; Say 'dune' 1500; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Watch 'escaped'
+Watch 'before'; Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) }); $asked = $false; Watch 'escaped'
 if (Typt) { Bar }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
@@ -103,7 +103,7 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
   Menu; Start-Sleep 1; $snipt = (Front) -eq 'snipt'; Shot "$file-snipt"; Say '{ESC}' 900
   $all = foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { "$n $(Worn $n)" }
   Check "$look reaches all four: $($all -join ', ')" (-not ($all | Where-Object { $_ -notmatch " $look$" }))
-  Check "$look`: Typt opens and closes, Snipt's menu opens (in front: $(Front))" ($open -and $shut -and $snipt)
+  Check "$look`: Typt opens and closes, Snipt's menu opens ($open, $shut, $snipt; in front: $(Front))" ($open -and $shut -and $snipt)
 }
 
 # 2  chosen by hand in Typt and made universal there: the others go with it
