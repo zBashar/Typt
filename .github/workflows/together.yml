@@ -1,0 +1,16 @@
+# The four programs of the kit side by side on one Windows desktop, from their test versions.
+name: together
+on:
+  workflow_dispatch:
+  push:
+    paths: ['tools/together.ps1', '.github/workflows/together.yml']
+permissions:
+  contents: read
+jobs:
+  together:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: ./tools/together.ps1
