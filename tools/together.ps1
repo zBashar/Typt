@@ -66,7 +66,7 @@ function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyConti
 
 Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}'
-$env:TYPT_TRACE = "$work\trace.txt"; Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
+Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 Start-Process "$work\Kept.exe" "`"$folder`""
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
@@ -76,8 +76,11 @@ $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
 
 # the first time with its page
-Bar; Check 'Typt opens' (Until 4 { Typt }); Say 'dune' 1300; Shot 'watch-typed'; Start-Sleep 3; Shot 'watch-later'; Say 'x' 1000; Shot 'watch-more'; Say '{ESC}'; Say '{ESC}'; Check 'Typt closes with Escape the first time' (Until 3 { -not (Typt) });
-$t = New-Object IO.StreamReader ([IO.File]::Open("$work\trace.txt", 'Open', 'Read', 'ReadWrite')); ($t.ReadToEnd() -split "`n") | ForEach-Object { "TRACE $_" }
+$words = 'dune', 'logo', 'menu'
+foreach ($n in 0..2) {
+  Bar; Check "Typt opens, time $($n + 1)" (Until 4 { Typt }); $t = [Diagnostics.Stopwatch]::StartNew(); Say $words[$n] 900; Shot "first-$n"; Say '{ESC}'; Say '{ESC}'
+  Check "it answers at once and closes with Escape, time $($n + 1)" ((Until 2 { -not (Typt) }) -and $t.ElapsedMilliseconds -lt 4500); Start-Sleep 5
+}
 if (Typt) { Bar }
 
 # 1  each one of the eight, given to all as "Make it universal" does it
