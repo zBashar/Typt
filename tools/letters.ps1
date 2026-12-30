@@ -83,7 +83,7 @@ function Bar { With 0x11, 0x12 0x20 }        # Ctrl+Alt+Space
 function Menu { With @(0x11) 0x2C }          # Ctrl+PrtSc
 function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyContinue; if ($t -match '(?m)^(kit_style|look)=(.+?)\s*$') { $matches[2] } else { '(none)' } }
 
-$arm = $env:ARM; "ARM $arm"
+$arm = $env:ARM; "ARM $arm"; $env:TYPT_TRACE = "$work\typt.txt"
 if ($arm -ne 'alone') { Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}' }
 [W]::Watch("$work\watch.txt"); Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
