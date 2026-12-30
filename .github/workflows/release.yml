@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [early-1, early-2, early-3, early-4, later-1, later-2, later-3, later-4, later-5]
+        arm: [early-1, early-2, later-1, later-2, later-3, later-4, later-5, later-6]
     env:
       ARM: ${{ matrix.arm }}
     needs: build

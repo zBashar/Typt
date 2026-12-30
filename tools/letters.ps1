@@ -86,7 +86,7 @@ function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyConti
 $arm = $env:ARM; "ARM $arm"
 if ($arm -ne 'alone') { Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}' }
-Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
+[W]::Watch("$work\watch.txt"); Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 if ($arm -ne 'alone') { Start-Process "$work\Kept.exe" "`"$folder`"" }
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
@@ -115,4 +115,5 @@ foreach ($n in 0..2) {
 if (Typt) { Bar }
 
 
+foreach ($f in 'typt', 'watch') { $r = New-Object IO.StreamReader ([IO.File]::Open("$work\$f.txt", 'Open', 'Read', 'ReadWrite')); $r.ReadToEnd() -split "`n" | Where-Object { $_ } | ForEach-Object { "TRACE $_ [$f]" } }
 "$failed failed"
