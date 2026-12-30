@@ -127,11 +127,6 @@ fn no_timer(id: usize) {
 fn navigate() {
     if let Some(web) = web() {
         ASKED_AT.store(ticks().max(1), Relaxed);
-        trace("navigate");
-        if std::env::var("TYPT_TRACE").is_ok() {
-            let js = h("(()=>{const s=t=>chrome.webview.postMessage('zz\\t'+t);s('script begins');addEventListener('DOMContentLoaded',()=>s('dom there'));addEventListener('load',()=>{const n=performance.getEntriesByType('navigation')[0];s('load; first byte '+Math.round(n.responseStart)+' html '+Math.round(n.responseEnd));performance.getEntriesByType('resource').sort((a,b)=>b.duration-a.duration).slice(0,8).forEach(r=>s('res '+r.name.split('/').pop().slice(0,24)+' '+Math.round(r.startTime)+'+'+Math.round(r.duration)))});addEventListener('keydown',e=>s('key '+e.key+' made '+Math.round(performance.now()-e.timeStamp)+' ms ago'),true)})()");
-            unsafe { _ = web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), std::ptr::null_mut()) };
-        }
         let address = h(&format!("{}/bar?app", origin()));
         unsafe { _ = web.Navigate(PCWSTR(address.as_ptr())) }
     }
@@ -592,7 +587,6 @@ fn to_front() -> bool {
 }
 
 pub fn hide_bar() {
-    trace("hide");
     if !SHOWN.swap(false, Relaxed) {
         return;
     }
@@ -608,23 +602,6 @@ pub fn hide_bar() {
     to_page("{\"type\":\"hid\"}".into());
     HIDDEN_AT.store(ticks(), Relaxed);
     timer(T_SUSPEND, 1500);
-}
-
-pub fn trace(what: &str) {
-    static TO: std::sync::LazyLock<Option<std::sync::mpsc::Sender<String>>> = std::sync::LazyLock::new(|| {
-        let path = std::env::var("TYPT_TRACE").ok()?;
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let mut f = std::fs::File::create(path).unwrap();
-            for l in rx { _ = writeln!(f, "{l}"); }
-        });
-        Some(tx)
-    });
-    if let Some(t) = &*TO {
-        let n = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        _ = t.send(format!("{:02}:{:02}.{:03} {what}", n.wMinute, n.wSecond, n.wMilliseconds));
-    }
 }
 
 /// Where the bar belongs on the screen with the pointer, and how large that screen draws.
@@ -657,7 +634,6 @@ fn answered() {
 }
 
 pub fn show_bar(view: &str) {
-    trace("show");
     // the style the programs share may be another one by now, or Windows went dark or light
     if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
         wear();
@@ -881,7 +857,6 @@ pub fn message(text: &str) {
     let app = |id: &str| known().apps.contains(id);
     let switch = |i: usize| arg(i) == "1";
     answered();
-    trace(&format!("page: {}", text.chars().take(70).collect::<String>()));
     match parts[0].as_str() {
         "ready" => {
             READY.store(true, Relaxed);
@@ -1262,7 +1237,6 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
             _ = done.IsSuccess(&mut ok);
             _ = done.WebErrorStatus(&mut why);
             // called off, because it was asked for once more: that one is still coming
-            trace(&format!("navigation completed {} {why}", ok.as_bool()));
             if !ok.as_bool() && why == 14 {
                 return;
             }
@@ -1296,10 +1270,8 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
 }
 
 fn start_engine() {
-    trace("engine asked for");
     start(|made| match made {
         Ok(environment) => {
-            trace("environment there");
             ENVIRONMENT.set(Some(environment.clone()));
             make_bar_view(&environment);
         }
@@ -1316,7 +1288,6 @@ fn suspend() {
         return timer(T_SUSPEND, 2000);
     }
     unsafe {
-        trace("not visible");
         _ = c.SetIsVisible(false.into());
         if ticks() - HIDDEN_AT.load(Relaxed) < 60000 {
             return timer(T_SUSPEND, 60000); // still fresh: it may be needed again in a moment
