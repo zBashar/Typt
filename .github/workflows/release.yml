@@ -88,7 +88,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [plain-1, plain-2, plain-3, plain-4, plain-5, alone, late, warm]
+        arm: [plain-1, plain-2, draw-1, draw-2, focus-1, focus-2, focus-draw-1, focus-draw-2, focus-draw-3]
     env:
       ARM: ${{ matrix.arm }}
     needs: build

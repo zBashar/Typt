@@ -123,7 +123,7 @@ fn no_timer(id: usize) {
 fn navigate() {
     if let Some(web) = web() {
         if std::env::var("TYPT_TRACE").is_ok() {
-            let js = h("(()=>{const s=t=>chrome.webview.postMessage('zz\\t'+t);addEventListener('keydown',e=>s('key '+e.key+' made '+Math.round(performance.now()-e.timeStamp)+' ms ago'),true);addEventListener('focus',()=>s('page focus'));addEventListener('blur',()=>s('page blur'));let l=performance.now();setInterval(()=>{const n=performance.now();if(n-l>400)s('page stood still '+Math.round(n-l)+' ms');l=n},50)})()");
+            let js = h("(()=>{const s=t=>chrome.webview.postMessage('zz\\t'+t);addEventListener('keydown',e=>s('key '+e.key+' made '+Math.round(performance.now()-e.timeStamp)+' ms ago'),true);addEventListener('focus',()=>s('page focus'));addEventListener('blur',()=>s('page blur'));let l=performance.now();setInterval(()=>{const n=performance.now();if(n-l>400)s('page stood still '+Math.round(n-l)+' ms');l=n},50);if(ARM_DRAW){const w=setInterval(()=>{const i=document.querySelector('.top input');if(!i||!document.querySelector('.rest'))return;clearInterval(w);setTimeout(()=>{const go=v=>{const t=performance.now();i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}));const a=performance.now();document.body.getBoundingClientRect();[...document.querySelectorAll('.list *')].forEach(e=>e.getBoundingClientRect());s('warm drew '+v+': js '+Math.round(a-t)+', layout '+Math.round(performance.now()-a))};go('a');go('')},300)},50)}})()".replace("ARM_DRAW", if std::env::var("ARM").is_ok_and(|a| a.contains("draw")) { "1" } else { "0" }).as_str());
             unsafe { _ = web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), std::ptr::null_mut()) };
         }
         let address = h(&format!("{}/bar?app", origin()));
@@ -856,6 +856,14 @@ pub fn message(text: &str) {
             READY.store(true, Relaxed);
             LOADED.store(true, Relaxed);
             send_state();
+            if !shown() && std::env::var("ARM").is_ok_and(|a| a.contains("focus")) && let Some(c) = controller() {
+                unsafe {
+                    let front = GetForegroundWindow();
+                    trace(&format!("warm focus, front {:?} focus {:?}", front.0, GetFocus().0));
+                    let r = c.MoveFocus(0);
+                    trace(&format!("warm focus done {r:?}, front the same {}, focus {:?}", GetForegroundWindow() == front, GetFocus().0));
+                }
+            }
             if shown() {
                 focus_page();
                 to_page("{\"type\":\"show\",\"view\":\"\",\"max\":0}".into());
