@@ -32,7 +32,7 @@ fn shape(s: Shape) -> &'static str {
 }
 
 /// Words someone typed, safe between quotes.
-fn quoted(words: &str) -> String {
+pub fn quoted(words: &str) -> String {
     let safe: String = words.chars().filter(|c| !c.is_control()).map(|c| if c == '"' || c == '\\' { format!("\\{c}") } else { c.to_string() }).collect();
     format!("\"{safe}\"")
 }

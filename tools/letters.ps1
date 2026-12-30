@@ -83,7 +83,7 @@ function Bar { With 0x11, 0x12 0x20 }        # Ctrl+Alt+Space
 function Menu { With @(0x11) 0x2C }          # Ctrl+PrtSc
 function Worn($n) { $t = Get-Content $places[$n] -Raw -ErrorAction SilentlyContinue; if ($t -match '(?m)^(kit_style|look)=(.+?)\s*$') { $matches[2] } else { '(none)' } }
 
-$arm = $env:ARM; "ARM $arm"; $env:TYPT_TRACE = "$work\typt.txt"
+$arm = $env:ARM; "ARM $arm"
 if ($arm -ne 'alone') { Start-Process "$work\Dockt.exe"; Start-Sleep 6
 Start-Process "$work\snipt.exe"; Start-Sleep 3; Say '{ESC}' }
 Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
@@ -91,10 +91,12 @@ if ($arm -ne 'alone') { Start-Process "$work\Kept.exe" "`"$folder`"" }
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
 Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
+if ($arm -match 'early') {
+  Bar; $t = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep 1; Check 'pressed again while the page is loading, Typt stays open' (Typt); Say 'dune' 0
+  $there = Until 60 { Tall }; "EARLY letters after $($t.ElapsedMilliseconds) ms"; Check 'letters typed while the page is loading arrive' $there; Start-Sleep 1; Shot 'typed-early'; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) }) }
 Start-Sleep 40
 if ($arm -eq 'late') { Start-Sleep 180 }
 if ($arm -eq 'warm') { Start-Process notepad; Start-Sleep 6; Say 'some words' 3000; "in front: $(Front)"; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2 }
-[W]::Watch("$work\watch.txt"); Start-Sleep 2
 $names = 'Dockt', 'Kept', 'snipt', 'Typt'
 foreach ($n in $names) { Check "$n runs" ([bool](Get-Process $n -ErrorAction SilentlyContinue)) }
 
@@ -113,5 +115,4 @@ foreach ($n in 0..2) {
 if (Typt) { Bar }
 
 
-foreach ($f in 'typt', 'watch') { $r = New-Object IO.StreamReader ([IO.File]::Open("$work\$f.txt", 'Open', 'Read', 'ReadWrite')); $r.ReadToEnd() -split "`n" | Where-Object { $_ } | ForEach-Object { "TRACE $_ [$f]" } }
 "$failed failed"

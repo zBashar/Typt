@@ -5,6 +5,7 @@ use crate::webview::*;
 use crate::{apps, clip, drives, files, glass, pictures, rename, settings, snipt, update};
 use std::cell::RefCell;
 use std::ffi::c_void;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicU64, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::*;
@@ -50,6 +51,9 @@ const M_QUIT: usize = 3;
 // What the window knows about itself. Only its own thread changes these.
 static READY: AtomicBool = AtomicBool::new(false); // the page said it is there
 static LOADED: AtomicBool = AtomicBool::new(false);
+static ASKED_AT: AtomicU64 = AtomicU64::new(0); // when the page was asked for, for as long as it is on its way
+static READY_AT: AtomicU64 = AtomicU64::new(0); // when it was there for the first time
+static EARLY: Mutex<Vec<u16>> = Mutex::new(Vec::new()); // letters typed before the page could take them
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static DARK: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false); // the page is working on a picture
@@ -122,12 +126,35 @@ fn no_timer(id: usize) {
 
 fn navigate() {
     if let Some(web) = web() {
-        if std::env::var("TYPT_TRACE").is_ok() {
-            let js = h("(()=>{const s=t=>chrome.webview.postMessage('zz\\t'+t);addEventListener('keydown',e=>s('key '+e.key+' made '+Math.round(performance.now()-e.timeStamp)+' ms ago'),true);addEventListener('focus',()=>s('page focus'));addEventListener('blur',()=>s('page blur'));let l=performance.now();setInterval(()=>{const n=performance.now();if(n-l>400)s('page stood still '+Math.round(n-l)+' ms');l=n},50);if(ARM_DRAW){const w=setInterval(()=>{const i=document.querySelector('.top input');if(!i||!document.querySelector('.rest'))return;clearInterval(w);setTimeout(()=>{const go=v=>{const t=performance.now();i.value=v;i.dispatchEvent(new Event('input',{bubbles:true}));const a=performance.now();document.body.getBoundingClientRect();[...document.querySelectorAll('.list *')].forEach(e=>e.getBoundingClientRect());s('warm drew '+v+': js '+Math.round(a-t)+', layout '+Math.round(performance.now()-a))};go('a');go('')},300)},50)}})()".replace("ARM_DRAW", if std::env::var("ARM").is_ok_and(|a| a.contains("draw")) { "1" } else { "0" }).as_str());
-            unsafe { _ = web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), std::ptr::null_mut()) };
-        }
+        ASKED_AT.store(ticks().max(1), Relaxed);
         let address = h(&format!("{}/bar?app", origin()));
         unsafe { _ = web.Navigate(PCWSTR(address.as_ptr())) }
+    }
+}
+
+/// Is the page still coming? Asking for it once more would call that one off and begin again.
+fn coming() -> bool {
+    let at = ASKED_AT.load(Relaxed);
+    at != 0 && ticks().wrapping_sub(at) < 60000
+}
+
+/// A letter that came to the bar's own window: the page is not there yet, or has not been given the keys yet.
+fn typed(unit: u16) {
+    let mut early = EARLY.lock().unwrap();
+    match unit {
+        8 => _ = early.pop(),
+        0..32 | 127 => return,
+        _ => early.push(unit),
+    }
+    drop(early);
+    if LOADED.load(Relaxed) {
+        send_typed();
+    }
+}
+fn send_typed() {
+    let early = std::mem::take(&mut *EARLY.lock().unwrap());
+    if !early.is_empty() {
+        to_page(format!("{{\"type\":\"typed\",\"text\":{}}}", crate::wear::quoted(&String::from_utf16_lossy(&early))));
     }
 }
 
@@ -146,9 +173,7 @@ fn hand_over() {
     if shown() && LOADED.load(Relaxed) && unsafe { GetFocus() } == bar()
         && let Some(c) = controller()
     {
-        trace("MoveFocus");
         unsafe { _ = c.MoveFocus(0) }
-        trace("MoveFocus done");
     }
 }
 
@@ -562,10 +587,10 @@ fn to_front() -> bool {
 }
 
 pub fn hide_bar() {
-    trace("hide");
     if !SHOWN.swap(false, Relaxed) {
         return;
     }
+    EARLY.lock().unwrap().clear();
     VEILED.store(false, Relaxed);
     IN_FRONT.store(false, Relaxed);
     watch_mouse(false);
@@ -577,23 +602,6 @@ pub fn hide_bar() {
     to_page("{\"type\":\"hid\"}".into());
     HIDDEN_AT.store(ticks(), Relaxed);
     timer(T_SUSPEND, 1500);
-}
-
-pub fn trace(what: &str) {
-    static TO: std::sync::LazyLock<Option<std::sync::mpsc::Sender<String>>> = std::sync::LazyLock::new(|| {
-        let path = std::env::var("TYPT_TRACE").ok()?;
-        let (tx, rx) = std::sync::mpsc::channel::<String>();
-        std::thread::spawn(move || {
-            use std::io::Write;
-            let mut f = std::fs::File::create(path).unwrap();
-            for l in rx { _ = writeln!(f, "{l}"); }
-        });
-        Some(tx)
-    });
-    if let Some(t) = &*TO {
-        let n = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-        _ = t.send(format!("{:02}:{:02}.{:03} {what}", n.wMinute, n.wSecond, n.wMilliseconds));
-    }
 }
 
 /// Where the bar belongs on the screen with the pointer, and how large that screen draws.
@@ -626,7 +634,6 @@ fn answered() {
 }
 
 pub fn show_bar(view: &str) {
-    trace("show");
     // the style the programs share may be another one by now, or Windows went dark or light
     if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
         wear();
@@ -654,7 +661,7 @@ pub fn show_bar(view: &str) {
         if let Some(c) = controller() {
             _ = c.SetIsVisible(true.into()); // showing it also wakes a sleeping page
         }
-        if !LOADED.load(Relaxed) {
+        if !LOADED.load(Relaxed) && !coming() {
             navigate();
         }
         SHOWN.store(true, Relaxed);
@@ -850,17 +857,16 @@ pub fn message(text: &str) {
     let app = |id: &str| known().apps.contains(id);
     let switch = |i: usize| arg(i) == "1";
     answered();
-    trace(&format!("page: {}", text.chars().take(70).collect::<String>()));
     match parts[0].as_str() {
         "ready" => {
             READY.store(true, Relaxed);
             LOADED.store(true, Relaxed);
+            _ = READY_AT.compare_exchange(0, ticks().max(1), Relaxed, Relaxed);
             send_state();
-            READY_AT.store(ticks(), Relaxed);
-            unveil_early();
             if shown() {
                 focus_page();
                 to_page("{\"type\":\"show\",\"view\":\"\",\"max\":0}".into());
+                send_typed();
             }
             APPS_AT.store(ticks(), Relaxed);
             APP_WORK.add(apps::list, false);
@@ -1200,9 +1206,10 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
         WEB.set(Some(web.clone()));
         tame(&web, true);
         fit();
-        _ = c.SetIsVisible((shown() || arm("see") || arm("veil")).into());
-        unveil_early();
-        if !shown() { timer(T_SUSPEND, 3000); }
+        // The browser part keeps work of its own back until a page of it is seen for the first time, and then takes no keys
+        // for seconds. So the page counts as seen from the start, behind a window that is not there, see `suspend`.
+        _ = c.SetIsVisible(true.into());
+        timer(T_SUSPEND, 3000);
         let mut token = 0;
         let handler = OnMessage::new(|_, a| {
             let Some(sent) = lent::<ICoreWebView2WebMessageReceivedEventArgs>(a) else { return };
@@ -1226,8 +1233,14 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
         _ = web.add_NavigationStarting(handler.as_raw(), &mut token);
         let handler = OnCompleted::new(|_, a| {
             let Some(done) = lent::<ICoreWebView2NavigationCompletedEventArgs>(a) else { return };
-            let mut ok = BOOL(0);
+            let (mut ok, mut why) = (BOOL(0), 0);
             _ = done.IsSuccess(&mut ok);
+            _ = done.WebErrorStatus(&mut why);
+            // called off, because it was asked for once more: that one is still coming
+            if !ok.as_bool() && why == 14 {
+                return;
+            }
+            ASKED_AT.store(0, Relaxed);
             if ok.as_bool() {
                 return;
             }
@@ -1236,10 +1249,7 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
             if settings::get().early && !TEST_DOWN.swap(true, Relaxed) {
                 return navigate();
             }
-            // Right after a sign-in the network may still be on its way: no server, no connection, no name found. Not
-            // for a page that was called off because it was asked for once more: that one is still coming.
-            let mut why = 0;
-            _ = done.WebErrorStatus(&mut why);
+            // right after a sign-in the network may still be on its way: no server, no connection, no name found
             let soon = matches!(why, 6 | 11 | 12 | 13) && ticks().wrapping_sub(BEGUN.load(Relaxed)) < 60000;
             timer(T_RETRY, if soon { 1500 } else { 15000 });
             if shown() {
@@ -1250,6 +1260,7 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
         _ = web.add_NavigationCompleted(handler.as_raw(), &mut token);
         let handler = OnFailed::new(|_, _| {
             LOADED.store(false, Relaxed);
+            ASKED_AT.store(0, Relaxed);
             timer(T_RETRY, 1000);
         });
         _ = web.add_ProcessFailed(handler.as_raw(), &mut token);
@@ -1268,29 +1279,15 @@ fn start_engine() {
     });
 }
 
-static READY_AT: AtomicU64 = AtomicU64::new(0);
-fn arm(which: &str) -> bool {
-    std::env::var("ARM").is_ok_and(|a| a.contains(which))
-}
-fn unveil_early() {
-    if arm("veil") && !shown() {
-        unsafe {
-            SetWindowRgn(bar(), Some(CreateRectRgn(0, 0, 0, 0)), true);
-            _ = SetWindowPos(bar(), None, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
-            trace("there, but cut down to nothing");
-        }
-    }
-}
-
 /// The page goes to sleep a while after the bar closed, so it costs nothing while nobody uses it.
 fn suspend() {
     let Some(c) = controller() else { return };
-    if (arm("see") || arm("veil")) && (READY_AT.load(Relaxed) == 0 || ticks().wrapping_sub(READY_AT.load(Relaxed)) < 10000) {
-        return timer(T_SUSPEND, 1000);
+    // the first ten seconds of the page are for getting everything ready
+    let ready = READY_AT.load(Relaxed);
+    if ready == 0 || ticks().wrapping_sub(ready) < 10000 {
+        return timer(T_SUSPEND, 2000);
     }
-    trace("page not visible from here on");
     unsafe {
-        if arm("veil") { _ = ShowWindow(bar(), SW_HIDE); }
         _ = c.SetIsVisible(false.into());
         if ticks() - HIDDEN_AT.load(Relaxed) < 60000 {
             return timer(T_SUSPEND, 60000); // still fresh: it may be needed again in a moment
@@ -1308,7 +1305,6 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             take_keys(); // Windows' own bar started again: it may have let go of its keys
             return LRESULT(0);
         }
-        if matches!(message, WM_ACTIVATE | WM_SETFOCUS | WM_KILLFOCUS | WM_HOTKEY | WM_KEYDOWN | WM_CHAR | WM_HAND) { trace(&format!("message {message:#x} {:#x}, focus {:?}", w.0, GetFocus().0)); }
         match message {
             WM_HOTKEY if w.0 == 3 => hide_bar(),
             WM_HOTKEY => {
@@ -1366,6 +1362,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             WM_SETFOCUS => focus_page(),
             WM_HAND => hand_over(),
             WM_KEYDOWN if w.0 == VK_ESCAPE.0 as usize => hide_bar(), // only while the page is not there yet
+            WM_CHAR if shown() => typed(w.0 as u16),
             WM_PAGE => {
                 let json = Box::from_raw(l.0 as *mut HSTRING);
                 if READY.load(Relaxed)
