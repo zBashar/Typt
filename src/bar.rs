@@ -856,14 +856,8 @@ pub fn message(text: &str) {
             READY.store(true, Relaxed);
             LOADED.store(true, Relaxed);
             send_state();
-            if !shown() && std::env::var("ARM").is_ok_and(|a| a.contains("focus")) && let Some(c) = controller() {
-                unsafe {
-                    let front = GetForegroundWindow();
-                    trace(&format!("warm focus, front {:?} focus {:?}", front.0, GetFocus().0));
-                    let r = c.MoveFocus(0);
-                    trace(&format!("warm focus done {r:?}, front the same {}, focus {:?}", GetForegroundWindow() == front, GetFocus().0));
-                }
-            }
+            READY_AT.store(ticks(), Relaxed);
+            unveil_early();
             if shown() {
                 focus_page();
                 to_page("{\"type\":\"show\",\"view\":\"\",\"max\":0}".into());
@@ -1206,7 +1200,9 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
         WEB.set(Some(web.clone()));
         tame(&web, true);
         fit();
-        _ = c.SetIsVisible(shown().into());
+        _ = c.SetIsVisible((shown() || arm("see") || arm("veil")).into());
+        unveil_early();
+        if !shown() { timer(T_SUSPEND, 3000); }
         let mut token = 0;
         let handler = OnMessage::new(|_, a| {
             let Some(sent) = lent::<ICoreWebView2WebMessageReceivedEventArgs>(a) else { return };
@@ -1272,10 +1268,29 @@ fn start_engine() {
     });
 }
 
+static READY_AT: AtomicU64 = AtomicU64::new(0);
+fn arm(which: &str) -> bool {
+    std::env::var("ARM").is_ok_and(|a| a.contains(which))
+}
+fn unveil_early() {
+    if arm("veil") && !shown() {
+        unsafe {
+            SetWindowRgn(bar(), Some(CreateRectRgn(0, 0, 0, 0)), true);
+            _ = SetWindowPos(bar(), None, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+            trace("there, but cut down to nothing");
+        }
+    }
+}
+
 /// The page goes to sleep a while after the bar closed, so it costs nothing while nobody uses it.
 fn suspend() {
     let Some(c) = controller() else { return };
+    if (arm("see") || arm("veil")) && (READY_AT.load(Relaxed) == 0 || ticks().wrapping_sub(READY_AT.load(Relaxed)) < 10000) {
+        return timer(T_SUSPEND, 1000);
+    }
+    trace("page not visible from here on");
     unsafe {
+        if arm("veil") { _ = ShowWindow(bar(), SW_HIDE); }
         _ = c.SetIsVisible(false.into());
         if ticks() - HIDDEN_AT.load(Relaxed) < 60000 {
             return timer(T_SUSPEND, 60000); // still fresh: it may be needed again in a moment
