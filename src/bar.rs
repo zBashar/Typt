@@ -122,6 +122,10 @@ fn no_timer(id: usize) {
 
 fn navigate() {
     if let Some(web) = web() {
+        if std::env::var("TYPT_TRACE").is_ok() {
+            let js = h("(()=>{const s=t=>chrome.webview.postMessage('zz\\t'+t);addEventListener('keydown',e=>s('key '+e.key+' made '+Math.round(performance.now()-e.timeStamp)+' ms ago'),true);addEventListener('focus',()=>s('page focus'));addEventListener('blur',()=>s('page blur'));let l=performance.now();setInterval(()=>{const n=performance.now();if(n-l>400)s('page stood still '+Math.round(n-l)+' ms');l=n},50)})()");
+            unsafe { _ = web.AddScriptToExecuteOnDocumentCreated(PCWSTR(js.as_ptr()), std::ptr::null_mut()) };
+        }
         let address = h(&format!("{}/bar?app", origin()));
         unsafe { _ = web.Navigate(PCWSTR(address.as_ptr())) }
     }
@@ -142,7 +146,9 @@ fn hand_over() {
     if shown() && LOADED.load(Relaxed) && unsafe { GetFocus() } == bar()
         && let Some(c) = controller()
     {
+        trace("MoveFocus");
         unsafe { _ = c.MoveFocus(0) }
+        trace("MoveFocus done");
     }
 }
 
@@ -556,6 +562,7 @@ fn to_front() -> bool {
 }
 
 pub fn hide_bar() {
+    trace("hide");
     if !SHOWN.swap(false, Relaxed) {
         return;
     }
@@ -570,6 +577,23 @@ pub fn hide_bar() {
     to_page("{\"type\":\"hid\"}".into());
     HIDDEN_AT.store(ticks(), Relaxed);
     timer(T_SUSPEND, 1500);
+}
+
+pub fn trace(what: &str) {
+    static TO: std::sync::LazyLock<Option<std::sync::mpsc::Sender<String>>> = std::sync::LazyLock::new(|| {
+        let path = std::env::var("TYPT_TRACE").ok()?;
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let mut f = std::fs::File::create(path).unwrap();
+            for l in rx { _ = writeln!(f, "{l}"); }
+        });
+        Some(tx)
+    });
+    if let Some(t) = &*TO {
+        let n = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        _ = t.send(format!("{:02}:{:02}.{:03} {what}", n.wMinute, n.wSecond, n.wMilliseconds));
+    }
 }
 
 /// Where the bar belongs on the screen with the pointer, and how large that screen draws.
@@ -602,6 +626,7 @@ fn answered() {
 }
 
 pub fn show_bar(view: &str) {
+    trace("show");
     // the style the programs share may be another one by now, or Windows went dark or light
     if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
         wear();
@@ -825,6 +850,7 @@ pub fn message(text: &str) {
     let app = |id: &str| known().apps.contains(id);
     let switch = |i: usize| arg(i) == "1";
     answered();
+    trace(&format!("page: {}", text.chars().take(70).collect::<String>()));
     match parts[0].as_str() {
         "ready" => {
             READY.store(true, Relaxed);
@@ -1259,6 +1285,7 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
             take_keys(); // Windows' own bar started again: it may have let go of its keys
             return LRESULT(0);
         }
+        if matches!(message, WM_ACTIVATE | WM_SETFOCUS | WM_KILLFOCUS | WM_HOTKEY | WM_KEYDOWN | WM_CHAR | WM_HAND) { trace(&format!("message {message:#x} {:#x}, focus {:?}", w.0, GetFocus().0)); }
         match message {
             WM_HOTKEY if w.0 == 3 => hide_bar(),
             WM_HOTKEY => {
