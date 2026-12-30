@@ -31,6 +31,12 @@ fn shape(s: Shape) -> &'static str {
     }
 }
 
+/// The name of a style for the page. One that Dockt handed over before it was saved there has none yet: a space, which
+/// the page shows as "Unnamed".
+pub fn called(name: &str) -> &str {
+    if name.trim().is_empty() { " " } else { name }
+}
+
 /// Words someone typed, safe between quotes.
 pub fn quoted(words: &str) -> String {
     let safe: String = words.chars().filter(|c| !c.is_control()).map(|c| if c == '"' || c == '\\' { format!("\\{c}") } else { c.to_string() }).collect();
@@ -103,7 +109,7 @@ pub fn message(own: &Own, t: &Tints, windows_dark: bool, back: &str, saved: &[Ma
     if let Some(worn) = worn.filter(|w| !all.iter().any(|m| m.name == w.name)) {
         all.push(worn);
     }
-    let mine: Vec<String> = all.iter().map(|m| quoted(&m.name)).collect();
+    let mine: Vec<String> = all.iter().map(|m| quoted(called(&m.name))).collect();
     let its = |m: &Made| {
         let mut own = Own::default();
         own.chose_made(m, false);
@@ -116,7 +122,7 @@ pub fn message(own: &Own, t: &Tints, windows_dark: bool, back: &str, saved: &[Ma
         let shine = m.shine.map_or("null".to_string(), |s| s.to_string());
         format!(
             ",\"own\":{},\"made\":{{\"line\":{},\"mono\":{},\"capitals\":{},\"bold\":{},\"shine\":{shine},\"glow\":{},\"speed\":{}}}",
-            quoted(&m.name),
+            quoted(called(&m.name)),
             style.edge,
             on(m.mono),
             on(m.capitals),

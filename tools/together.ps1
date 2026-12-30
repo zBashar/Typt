@@ -8,6 +8,9 @@ using System; using System.Runtime.InteropServices;
 public static class W {
  [StructLayout(LayoutKind.Sequential)] public struct R { public int l,t,r,b; }
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c,string n);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="PostMessageW")] public static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x,int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint f,int x,int y,int d,IntPtr e);
  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h,out R r);
  [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
@@ -124,6 +127,23 @@ foreach ($line in $own) {
   Check "$name, made of $base, reaches all four: $($all -join ', ')" (-not ($all | Where-Object { $_ -notmatch " ($base|$name)$" }))
   foreach ($n in 'Snipt', 'Typt') { Check "$n wears $name itself" ((Get-Content $places[$n] -Raw) -match "(?m)^kit_style_made=name=$name;") }
   Check "$name`: Typt opens and closes ($open, $shut)" ($open -and $shut)
+}
+# 1c  made in Dockt with the mouse, then "Make it universal": first before it has a name, then saved under one
+$edit = { [W]::FindWindow('DocktEdit', [NullString]::Value) }
+function Zones { $f = "$work\dockt\edit.txt"; Remove-Item $f -ErrorAction SilentlyContinue; [void][W]::PostMessage((& $edit), 0x803D, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep -Milliseconds 350; Get-Content $f -ErrorAction SilentlyContinue }
+function Spot($hit) { $z = (Zones) -match "$([regex]::Escape($hit))$" | Select-Object -First 1; if ($z) { $n = $z -split ' '; , @([int]$n[1], [int]$n[2]) } }
+function Wheel($by) { [void][W]::SetCursorPos(1340, 540); [W]::mouse_event(0x0800, 0, 0, $by, [IntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+function Place($hit) { $a = Spot $hit; if ($a) { return , $a }; foreach ($k in 1..20) { Wheel 120 }; foreach ($k in 1..24) { $a = Spot $hit; if ($a) { Wheel -120; $b = Spot $hit; if ($b) { return , $b }; Wheel 120; return , (Spot $hit) }; Wheel -120 } }
+function Click($hit, $dx = 0, $dy = 0) { $a = Place $hit; if (-not $a) { "no $hit on Dockt's page" | Out-Host; return }; [void][W]::SetCursorPos($a[0] + $dx, $a[1] + $dy); [W]::mouse_event(1, 1, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 120; [W]::mouse_event(2, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 100; [W]::mouse_event(4, 0, 0, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 900 }
+foreach ($round in 'unnamed', 'named') {
+  [void][W]::PostMessage((& $edit), 0x803C, [IntPtr]1, [IntPtr]::Zero); Start-Sleep 2
+  if ($round -eq 'unnamed') { Click 'Look(7)'; Click 'Pick(2)'; Click 'Wheel' 40 -20; Click 'Knob(8)' 60 } else { Click 'Keep' }
+  Shot "dockt-$round"; Click 'Universal'; Start-Sleep 1; Say '{ESC}'; Say '{ESC}'; Start-Sleep 3
+  $told = ((Get-Content "$work\style\style.txt") -match '^made=' | Select-Object -First 1) -replace '^made='
+  Check "Dockt hands over a style someone made ($round): $told" ($told -match 'ground=')
+  Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot "dockt-$round-typt"; Say '{ESC}' 500; if (-not (Typt)) { Bar }; With @(0x11) 0xBC; Start-Sleep 1; Say '{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 1500; Shot "dockt-$round-page"
+  foreach ($k in 1..4) { Say '{ESC}' 300 }; Menu; Start-Sleep 1; Say '{ESC}' 900
+  foreach ($n in 'Kept', 'Snipt', 'Typt') { $worn = ((Get-Content $places[$n]) -match '^kit_style_made=' | Select-Object -First 1) -replace '^kit_style_made='; Check "$n wears just that style ($round): $worn" ($told -and $worn -eq $told) }
 }
 $stamp++; "look=Frosted`r`ncolour=`r`ndark=1`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii; Start-Sleep 4
 Bar; [void](Until 4 { Typt }); Say '{ESC}'; Say '{ESC}'; Menu; Start-Sleep 1; Say '{ESC}' 900

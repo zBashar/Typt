@@ -61,7 +61,7 @@ pub fn pane(t: &Tints) -> u32 {
 
 /// What the page needs to wear the style and to offer the others: one message.
 pub fn message() -> String {
-    let back = BEFORE.lock().unwrap().last().map(|o| o.style().name).unwrap_or("");
+    let back = BEFORE.lock().unwrap().last().map(|o| crate::wear::called(o.style().name)).unwrap_or("");
     crate::wear::message(&own(), &look(), windows_dark(), back, &kit::saved())
 }
 
