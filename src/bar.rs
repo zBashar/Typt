@@ -278,7 +278,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":12,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":13,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -950,6 +950,10 @@ pub fn message(text: &str) {
         // the styles of the kit. Alone: the page asks what to wear. With a name: that style was chosen here.
         "undo" => {
             crate::style::undo();
+            wear();
+        }
+        "made" => {
+            crate::style::choose_made(&arg(1));
             wear();
         }
         "style" | "tone" | "colour" | "shade" | "universal" => {

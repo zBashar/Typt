@@ -24,7 +24,8 @@ static SHOT: Mutex<Option<Shot>> = Mutex::new(None);
 /// Is the chosen style one that is drawn here, and may windows be seen through?
 pub fn on() -> bool {
     let t = crate::style::look();
-    t.glass && (t.back == 8 || t.back == 4)
+    // Windows blurs by an amount of its own, so what someone made is drawn here too
+    t.glass && (t.back == 8 || t.back == 4 || t.back != 5 && crate::style::made())
 }
 
 pub fn round(scale: f32) -> f32 {
@@ -90,7 +91,7 @@ fn frost(px: &[u32], w: usize, h: usize, scale: f32, look: &crate::kit::Tints) -
         *to = to.map(|c| c / n);
     }
     // three passes each way come close to the soft blur of a lens
-    let reach = ((crate::kit::BLUR as f32 * scale / 7.).round() as usize).max(1);
+    let reach = ((look.blur as f32 * scale / 7.).round() as usize).max(1);
     let pass = |from: &[[f32; 3]], w: usize, h: usize| {
         // blurs along the rows and hands the picture back turned, so that two passes do both ways
         let mut to = vec![[0f32; 3]; w * h];
@@ -121,7 +122,7 @@ fn frost(px: &[u32], w: usize, h: usize, scale: f32, look: &crate::kit::Tints) -
             p[c] = vivid + (pane[c] - vivid) * much;
         }
     }
-    let grain = crate::kit::STYLES.iter().find(|s| s.back == 4).map_or(0., |s| s.grain);
+    let grain = crate::style::grain();
     let speck = scale.round().max(1.) as u32;
     let mut out = Vec::with_capacity(w * h);
     for y in 0..h {
@@ -170,7 +171,7 @@ pub fn show(back: HWND, r: &RECT) -> bool {
         return false;
     }
     let look = crate::style::look();
-    let made = (look.back as u32) << 24 ^ look.pane.rgb;
+    let made = (look.back as u32) << 24 ^ look.pane.rgb ^ look.pane.a.to_bits().rotate_left(7) ^ (look.blur as u32) << 16 ^ crate::style::grain().to_bits().rotate_left(3) ^ look.panel_radius.to_bits().rotate_left(11);
     if shot.drawn == Some((*r, made)) {
         return true;
     }

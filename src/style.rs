@@ -44,6 +44,16 @@ pub fn look() -> Tints {
     kit::tints(&own(), dark, accent(), see_through)
 }
 
+/// Is the style that is worn one that someone made?
+pub fn made() -> bool {
+    own().worn().is_some()
+}
+
+/// How much grain lies on the frosted glass.
+pub fn grain() -> f32 {
+    own().style().grain
+}
+
 /// The colour Windows lays over the blurred desktop behind the bar: alpha, blue, green, red.
 pub fn pane(t: &Tints) -> u32 {
     crate::wear::pane(t)
@@ -52,7 +62,7 @@ pub fn pane(t: &Tints) -> u32 {
 /// What the page needs to wear the style and to offer the others: one message.
 pub fn message() -> String {
     let back = BEFORE.lock().unwrap().last().map(|o| o.style().name).unwrap_or("");
-    crate::wear::message(&own(), &look(), windows_dark(), back)
+    crate::wear::message(&own(), &look(), windows_dark(), back, &kit::saved())
 }
 
 /// Goes with the style the programs share, if it is another one now. True: Typt looks different from here on.
@@ -73,14 +83,28 @@ pub fn follow() -> bool {
 /// A style chosen in Typt itself: its name, or a colour from the wheel (`Some(None)`: the style's own), or light and
 /// dark. `keep`: write it down; not while a colour is still being pulled over the wheel.
 pub fn choose(look: Option<&str>, colour: Option<Option<u32>>, dark: Option<Option<bool>>, keep: bool) {
+    let (colour, dark) = (colour.unwrap_or(own().colour), dark.unwrap_or(own().dark));
+    change(keep, |own| match look {
+        Some(name) => own.chose(name, colour, dark, false),
+        None => own.tuned(colour, dark, false), // one that someone made stays, with another colour
+    });
+}
+
+/// One that someone made, by its name.
+pub fn choose_made(name: &str) {
+    if let Some(made) = kit::saved().into_iter().find(|m| m.name == name) {
+        change(true, |own| own.chose_made(&made, false));
+    }
+}
+
+fn change(keep: bool, how: impl FnOnce(&mut Own)) {
     let mut own = own();
     let was = own.clone();
-    let name = look.map(str::to_string).unwrap_or(own.look.clone());
-    own.chose(&name, colour.unwrap_or(own.colour), dark.unwrap_or(own.dark), false);
+    how(&mut own);
     let before = PULLED.lock().unwrap().take().unwrap_or(was);
     if !keep {
         *PULLED.lock().unwrap() = Some(before);
-    } else if (&before.look, before.colour, before.dark) != (&own.look, own.colour, own.dark) {
+    } else if (&before.look, before.colour, before.dark, &before.made) != (&own.look, own.colour, own.dark, &own.made) {
         let mut all = BEFORE.lock().unwrap();
         all.push(before);
         if all.len() > 20 {

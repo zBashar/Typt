@@ -106,6 +106,26 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
   Check "$look`: Typt opens and closes, Snipt's menu opens ($open, $shut, $snipt; in front: $(Front))" ($open -and $shut -and $snipt)
 }
 
+# 1b  one that someone made: Snipt and Typt wear it, a version that knows only the eight wears the one it is made of
+$own = @(
+  'name=Night sea;base=Frosted;colour=2EC4B6;dark=1;ground=0B2A3F;text=E8FFFB;clear=0.45;blur=34;grain=0.35;round=22;line=1;line_colour=2EC4B6;glow=0.6;bold=1',
+  'name=Rose paper;base=Kashkool;colour=C2456A;dark=0;ground=FBE9E7;round=14;line=2;mono=1;capitals=0')
+$own | Out-File "$work\style\own.txt" -Encoding ascii
+foreach ($line in $own) {
+  $stamp++; $name = $line -replace '^name=(.+?);.*', '$1'; $base = $line -replace '^.*;base=(.+?);.*', '$1'; $file = $name.ToLower().Replace(' ', '-')
+  "look=$base`r`ncolour=$($line -replace '^.*;colour=(.+?);.*', '$1')`r`ndark=$($line -replace '^.*;dark=(.+?);.*', '$1')`r`nmade=$line`r`nstamp=$stamp`r`nby=Dockt`r`n" | Out-File "$work\style\style.txt" -Encoding ascii
+  Start-Sleep 4
+  Bar; $open = Until 4 { Typt }; Say 'dune' 1300; Shot "$file-typt"; Say '{ESC}'; Say '{ESC}'; $shut = Until 3 { -not (Typt) }
+  Menu; Start-Sleep 1; Shot "$file-snipt"; Say '{ESC}' 900
+  $all = foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { "$n $(Worn $n)" }
+  Check "$name, made of $base, reaches all four: $($all -join ', ')" (-not ($all | Where-Object { $_ -notmatch " ($base|$name)$" }))
+  foreach ($n in 'Snipt', 'Typt') { Check "$n wears $name itself" ((Get-Content $places[$n] -Raw) -match "(?m)^kit_style_made=name=$name;") }
+  Check "$name`: Typt opens and closes ($open, $shut)" ($open -and $shut)
+}
+$stamp++; "look=Frosted`r`ncolour=`r`ndark=1`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii; Start-Sleep 4
+Bar; [void](Until 4 { Typt }); Say '{ESC}'; Say '{ESC}'; Menu; Start-Sleep 1; Say '{ESC}' 900
+foreach ($n in 'Snipt', 'Typt') { Check "$n takes one of the eight again" ((Get-Content $places[$n] -Raw) -notmatch '(?m)^kit_style_made=name=') }
+
 # 2  chosen by hand in Typt and made universal there: the others go with it
 Bar; [void](Until 4 { Typt }); With @(0x11) 0xBC; Start-Sleep 2
 Say '{DOWN}{DOWN}{DOWN}' 800; Say '{ENTER}' 2000; Shot page; Say '{LEFT}' 1200; Shot pointed; Say '{ENTER}' 1500; Shot chosen

@@ -91,8 +91,8 @@ pub fn load() {
         snipt: text(&snipt),
         kit: {
             let mut own = crate::kit::Own::default();
-            for name in ["kit_style", "kit_style_tone", "kit_style_dark", "kit_style_follow", "kit_style_seen"] {
-                let mut value = [0u16; 64];
+            for name in ["kit_style", "kit_style_tone", "kit_style_dark", "kit_style_follow", "kit_style_seen", "kit_style_made"] {
+                let mut value = [0u16; 1024];
                 unsafe { GetPrivateProfileStringW(w!("bar"), &h(name), w!(""), Some(&mut value), &f) };
                 let value = text(&value);
                 if name != "kit_style" || !value.trim().is_empty() {
