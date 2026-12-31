@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [work, workar]
+        part: [slide, slidear, notch2ar, tourdockt, tourdocktar, walk]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -19,5 +19,5 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCKT: '18342508732'
+          DOCKT: '18345715365'
         run: ./review/${{ matrix.part }}.ps1
