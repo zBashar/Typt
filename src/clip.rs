@@ -38,7 +38,10 @@ pub static OWN: AtomicU32 = AtomicU32::new(0);
 
 const MOST: usize = 300;
 const MOST_PICTURES: usize = 60;
-const LONGEST: usize = 50000;
+/// The longest text that is kept, in letters: some five hundred pages.
+const LONGEST: usize = 1_000_000;
+/// From here on a text is a long one. Those have a room of their own, so that a few of them never push out the rest.
+const LONG: usize = 100_000;
 
 fn history() -> std::sync::MutexGuard<'static, History> {
     HISTORY.lock().unwrap()
@@ -265,14 +268,17 @@ fn sweep(history: &History) {
 
 /// Forgets what is too old or too much.
 fn trim(history: &mut History) {
-    let (mut pictures, mut letters, old) = (0, 0, now_ms().saturating_sub(30 * 86_400_000));
+    let (mut pictures, mut letters, mut long, old) = (0, 0, 0, now_ms().saturating_sub(30 * 86_400_000));
     let mut i = 0;
     history.clips.retain(|c| {
-        letters += c.text.len() / 2; // near enough, and free
+        // in bytes, which is near enough, and free
+        let room = if c.text.len() > LONG { &mut long } else { &mut letters };
+        *room += c.text.len();
+        let fits = *room <= 8_000_000;
         if c.kind == 'i' {
             pictures += 1;
         }
-        let keep = i < MOST && letters <= 4_000_000 && c.time >= old && !(c.kind == 'i' && pictures > MOST_PICTURES);
+        let keep = i < MOST && fits && c.time >= old && !(c.kind == 'i' && pictures > MOST_PICTURES);
         if keep {
             i += 1;
         } else {

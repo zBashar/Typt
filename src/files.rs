@@ -77,9 +77,33 @@ fn from_windows(q: &str) -> Vec<(String, String)> {
     found
 }
 
+/// A path that was typed or pasted, when there is something at it. Also in the quotes that Windows' own "Copy as path"
+/// puts around it, with the slashes of the web, and with a place such as %AppData% at its beginning. Never a path of
+/// another computer (`\\\\name\\..`): only looking at it would already knock at that computer's door.
+pub fn typed_path(q: &str) -> Option<String> {
+    let mut path = q.trim().trim_matches('"').trim().replace('/', "\\");
+    if let Some((name, rest)) = path.strip_prefix('%').and_then(|p| p.split_once('%')) {
+        path = env(name) + rest;
+    }
+    let b = path.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' || path.chars().any(|c| c < ' ') {
+        return None;
+    }
+    while path.len() > 3 && path.ends_with('\\') {
+        path.pop();
+    }
+    there(&path).then_some(path)
+}
+
 /// Answers the page's search number `seq`. `whole`: the whole system, Windows and the programs too.
 pub fn find(seq: &str, q: &str, most: usize, whole: bool) {
     let seq = number(seq);
+    if let Some(path) = typed_path(q) {
+        let name = if path.len() > 3 { leaf(&path) } else { &path };
+        let js = format!("{{\"type\":\"files\",\"seq\":{seq},\"total\":1,\"path\":1,\"list\":[[{},{},{},0]]}}", json(&path), json(name), !is_file(&path) as u8);
+        known().files.insert(path);
+        return to_page(js);
+    }
     if drives::ready() {
         let (list, total) = drives::DRIVES.lock().unwrap().find(q, most.min(1000), whole);
         let mut js = format!("{{\"type\":\"files\",\"seq\":{seq},\"total\":{total},\"list\":[");
