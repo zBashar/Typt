@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'Continue';  $ExecutionContext.InvokeCommand.CommandNotFoundAction = { param($n) if ($n -notmatch '^get-') { Write-Host "NOTE  UNKNOWN COMMAND $n" } }; $ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text; using System.Collections.Generic;
@@ -37,7 +37,7 @@ function With($held, $k, $wait = 900) { foreach ($h in $held) { [W]::keybd_event
 function Say($t, $wait = 700) { [Windows.Forms.SendKeys]::SendWait($t); Start-Sleep -Milliseconds $wait }
 function Front { $h = [W]::GetForegroundWindow(); $p = 0; [void][W]::GetWindowThreadProcessId($h, [ref]$p); "$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName) [$([W]::Class($h))] '$([W]::Text($h))'" }
 function Until($s, $t) { for ($i = 0; $i -lt $s * 10; $i++) { if (& $t) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
-function Move($x, $y) { [void][W]::SetCursorPos($x, $y); [W]::mouse_event(1, 1, 0, 0, $Z); Start-Sleep -Milliseconds 150 }
+function Point($x, $y) { [void][W]::SetCursorPos($x, $y); [W]::mouse_event(1, 1, 0, 0, $Z); Start-Sleep -Milliseconds 150 }
 function Press($x, $y, $wait = 900) { Point $x $y; [W]::mouse_event(2, 0, 0, 0, $Z); Start-Sleep -Milliseconds 60; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait }
 function Right($x, $y, $wait = 900) { Point $x $y; [W]::mouse_event(8, 0, 0, 0, $Z); Start-Sleep -Milliseconds 60; [W]::mouse_event(16, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait }
 function Note($t) { Write-Host "NOTE  $t" }

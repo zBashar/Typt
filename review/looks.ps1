@@ -8,6 +8,6 @@ Section 'Arabic in Dockt, Kept and Snipt'
 foreach ($p in 'Dockt', 'Kept', 'snipt') { Get-Process $p -ErrorAction SilentlyContinue | Stop-Process -Force }; Start-Sleep 2
 foreach ($a in 'Dockt', 'Kept') { $f = "$env:LOCALAPPDATA\$a\settings.txt"; $t = @(Get-Content $f | Where-Object { $_ -notmatch '^language=' }) + 'language=ar'; [IO.File]::WriteAllLines($f, [string[]]$t) }
 Start-Process "$env:ProgramFiles\Dockt\Dockt.exe"; Start-Sleep 6; DocktPage 10; Shot 'ar-dockt-tiling'
-Press 1376 306 1500; Press 1062 380 1500; Shot 'ar-dockt-main-left'
+Press 960 385 1500; Shot 'ar-dockt-main-left'
 Say '{ESC}'; Say '{ESC}'; Start-Process notepad; Start-Sleep 2; KeptPages 'ar'; Folder $env:USERPROFILE; Start-Sleep 2; Shot 'ar-tiled'; Seen
 exit 0
