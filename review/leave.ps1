@@ -1,0 +1,13 @@
+# Leaving Dockt and coming back: what it changed in Windows goes back at Quit; backup, reset, restore; the settings' own search.
+param($g = 'en')
+. "$PSScriptRoot\common.ps1"; Fresh; if ($g -ne 'en') { Speak $g }
+function Now1($t) { $c = Get-ItemProperty 'HKCU:\Control Panel\Cursors'; $d = Get-ItemProperty 'HKCU:\Control Panel\Desktop'; $b = [W]::All() | Where-Object { $_ -match 'Shell_TrayWnd' }; Note "${t}: cursor '$($c.Arrow)' size $($c.CursorBaseSize); wallpaper '$($d.WallPaper)'; taskbar $b"; Shot "$g-$t" }
+Get-Process Dockt | Stop-Process -Force; Start-Sleep 2; Now1 'without-dockt'; DocktOn; Now1 'with-dockt'
+DocktPage 9; $p = @(Parts 'DocktEdit'); $e = $p | Where-Object { $_.Name -match 'Slim black|أسود' } | Select-Object -First 1; if ($e) { Press $e.X $e.Y 1500 }; DocktPage 12; Start-Sleep 2; $e = @(Parts 'DocktEdit') | Where-Object { $_.Name -match 'Mac.*(Dark|داكن)' } | Select-Object -First 1; if ($e) { Press $e.X $e.Y 4000 }; Say '{ESC}'; Now1 'changed'
+DocktPage 17; Small "$g-backup-page" 460 240 1000 640 1; Note "backup: $((@(Parts 'DocktEdit') | Where-Object { $_.Kind -eq 'Button' } | ForEach-Object Name) -join ' | ')"
+$e = @(Parts 'DocktEdit') | Where-Object { $_.Name -match '^(Back up|Save|Back up now|حفظ|نسخ)' } | Select-Object -First 1; if ($e) { Press $e.X $e.Y 3000; Shot "$g-backup-pressed"; Note "front $(Front)"; Say '{ENTER}' 2500; Shot "$g-backup-made" }
+Get-ChildItem "$env:USERPROFILE\Documents", "$env:USERPROFILE\Desktop", "$env:USERPROFILE\Downloads" -Recurse -Filter '*ockt*' -ErrorAction SilentlyContinue | ForEach-Object { Note "made $($_.FullName) $($_.Length)" }
+foreach ($q in $(if ($g -eq 'en') { 'taskbar', 'colour', 'color', 'reset', 'alt tab', 'zzzz', 'prayer', 'autohide', 'gap' } else { 'شريط', 'لون', 'إعادة', 'اعادة', 'ظظظظ', 'الصلاة', 'صلاه', 'إخفاء', 'مؤشر' })) { DocktPage 2; $e = @(Parts 'DocktEdit') | Where-Object { $_.Kind -eq 'Edit' } | Select-Object -First 1; Press $e.X $e.Y 500; Say '^a' 200; Paste $q 1300; Small "$g-seek-$(if ($g -eq 'en') { $q -replace ' ', '_' } else { [array]::IndexOf(@('شريط', 'لون', 'إعادة', 'اعادة', 'ظظظظ', 'الصلاة', 'صلاه', 'إخفاء', 'مؤشر'), $q) })" 460 240 1000 640 0.6; Say '{ESC}' 400; Say '{ESC}' 500 }
+DocktPage 2; $e = @(Parts 'DocktEdit') | Where-Object { $_.Name -match '^(Quit|إنهاء)$' } | Select-Object -First 1; if ($e) { Press $e.X $e.Y 5000 }; Note "Dockt runs: $([bool](Get-Process Dockt -ErrorAction SilentlyContinue))"; Shot "$g-quit-pressed"; Start-Sleep 3; Now1 'after-quit'
+DocktOn; Now1 'back-again'; Start-Process "$env:ProgramFiles\Dockt\Dockt.exe"; Start-Sleep 5; Note "processes: $(@(Get-Process Dockt).Count)"
+Crashes; exit 0
