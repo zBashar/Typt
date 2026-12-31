@@ -382,7 +382,7 @@ fn shape() {
 
 /// The closed bar, in the middle of a window with this much room.
 pub fn rest(room: i32) {
-    set_box([(room - px(58.)) / 2, px(58.), px(640.), if FROST.load(Relaxed) > 0 { 0 } else { px(6.) }, 0]);
+    set_box([(room - px(58.)) / 2, px(58.), px(640.), if crate::style::look().shape == crate::kit::Shape::Kashkool { px(6.) } else { 0 }, 0]); // only Kashkool's has a hard shadow
 }
 
 /// The middle of the closed bar and of the open one is the middle of the screen. The taskbar takes room at one end only,
