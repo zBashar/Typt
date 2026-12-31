@@ -9,5 +9,6 @@ Section 'T6 switch on, T5 mouse at rest'; Point 830 484; Start-Sleep 1; With 0x1
 Point 300 900; With 0x10 0x20 1500; Say 'file explorer' 3000; Say '{ENTER}' 3500; Note "Enter with the switch on, mouse away -> $(Front)"; Say '{ESC}'; Shut
 Section 'T6 switch off'; Start-Process "$env:ProgramFiles\Kept\Kept.exe" '--default off'; Start-Sleep 6; Shut; Start-Sleep 5; With 0x10 0x20 1500; Say 'file explorer' 3000; Shot 't6-off'; Say '{ENTER}' 4000; Note "Enter with the switch off -> $(Front)"; (New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }; Say '{ESC}'
 Start-Process "$env:ProgramFiles\Kept\Kept.exe" '--default on'; Start-Sleep 6; Shut
+Section 'K6'; Folder $env:USERPROFILE; $r = New-Object W+R; [void][W]::GetWindowRect([W]::GetForegroundWindow(), [ref]$r); Note "Kept $((Get-Item "$env:ProgramFiles\Kept\Kept.exe").VersionInfo.ProductVersion)"; Press ($r.l + 580) ($r.t + 113) 1500; Shot 'k6'; Say '{ESC}'; Shut
 Section 'T7'; Start-Process "$env:ProgramFiles\Typt\Typt.exe" 'settings'; Start-Sleep 3; Shot 't7-1'; Wheel 960 560 -20; Shot 't7-2'; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
 Section 'T8'; $n = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 5; Folder $env:USERPROFILE; Tell "look=Frosted`r`nby=Kept`r`nstamp=$n"; With 0x10 0x20 1500; Shot 't8'; exit 0
