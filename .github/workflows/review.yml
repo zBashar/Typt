@@ -5,15 +5,18 @@ on:
     branches: [claude/project-thread-4idb27]
 permissions:
   contents: read
+  actions: read
 jobs:
   look:
     strategy:
       fail-fast: false
       matrix:
-        part: [tongue]
+        part: [english, arabic]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - shell: pwsh
-        run: ./review/${{ matrix.part }}.ps1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./review/final.ps1 ${{ matrix.part }}
