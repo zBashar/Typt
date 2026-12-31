@@ -85,6 +85,9 @@ pub fn typed_path(q: &str) -> Option<String> {
     if let Some((name, rest)) = path.strip_prefix('%').and_then(|p| p.split_once('%')) {
         path = env(name) + rest;
     }
+    if path.len() == 2 && path.ends_with(':') {
+        path.push('\\'); // C: is the drive
+    }
     let b = path.as_bytes();
     if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || b[2] != b'\\' || path.chars().any(|c| c < ' ') {
         return None;

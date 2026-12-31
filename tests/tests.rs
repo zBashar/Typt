@@ -219,14 +219,15 @@ fn main() {
     let windows = env("SystemRoot");
     let quoted = format!("\"{windows}\\System32\\notepad.exe\"");
     check("a pasted path", files::typed_path(&quoted).is_some_and(|p| ends(&p, "\\notepad.exe")) && files::typed_path(&windows.replace('\\', "/")).as_deref() == Some(windows.as_str()));
-    check("a drive, a place by its name", files::typed_path("c:\\").as_deref() == Some("c:\\") && files::typed_path("%SystemRoot%\\System32\\").is_some_and(|p| ends(&p, "\\System32")));
-    check("no path", ["C:", "notes", "C:\\no such thing here", "\\\\server\\share", "%nothing%\\x", "a/b"].iter().all(|q| files::typed_path(q).is_none()));
+    check("a drive, a place by its name", files::typed_path("c:\\").as_deref() == Some("c:\\") && files::typed_path("C:").as_deref() == Some("C:\\") && files::typed_path("%SystemRoot%\\System32\\").is_some_and(|p| ends(&p, "\\System32")));
+    check("no path", ["1:", "notes", "C:\\no such thing here", "\\\\server\\share", "%nothing%\\x", "a/b"].iter().all(|q| files::typed_path(q).is_none()));
     files::find("8", &windows, 8, false);
     let p = pump(3000);
     check("the folder is the answer, and may be opened", p.contains("\"path\":1") && p.contains(",1,0]]") && files::allowed(&windows));
+    check("places in Windows", bar::place_of("bin") == Some("shell:RecycleBinFolder") && bar::place_of("C:\\x.exe").is_none());
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":16") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":17") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates

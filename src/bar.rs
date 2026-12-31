@@ -311,7 +311,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":16,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":17,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -1345,11 +1345,37 @@ pub fn message(text: &str) {
                 "sleep" => unsafe { _ = windows::Win32::System::Power::SetSuspendState(0, 0, 0) },
                 "restart" => _ = open("shutdown.exe", "/r /t 0", SW_HIDE),
                 "shutdown" => _ = open("shutdown.exe", "/s /t 0", SW_HIDE),
-                _ => {}
+                place => {
+                    if let Some(address) = place_of(place) {
+                        unsafe { _ = AllowSetForegroundWindow(ASFW_ANY) }
+                        open(address, "", SW_SHOWNORMAL);
+                    }
+                }
             }
         }
         _ => {}
     }
+}
+
+/// Places in Windows that are no file and no app, as the page names them. Nothing else can be opened this way.
+pub fn place_of(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "bin" => "shell:RecycleBinFolder",
+        "wifi" => "ms-settings:network-wifi",
+        "bluetooth" => "ms-settings:bluetooth",
+        "display" => "ms-settings:display",
+        "sound" => "ms-settings:sound",
+        "apps" => "ms-settings:appsfeatures",
+        "updates" => "ms-settings:windowsupdate",
+        "wallpaper" => "ms-settings:personalization-background",
+        "keyboard" => "ms-settings:regionlanguage",
+        "mouse" => "ms-settings:mousetouchpad",
+        "printers" => "ms-settings:printers",
+        "power" => "ms-settings:powersleep",
+        "storage" => "ms-settings:storagesense",
+        "date" => "ms-settings:dateandtime",
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------- the page in the bar
