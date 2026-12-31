@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [final, over, stylesar, tourdocktar, sniptar]
+        part: [stylesar, stylesdark, over, final]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
