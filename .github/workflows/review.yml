@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [slowkept, slowsnipt, slowtypt]
+        part: [over, overdark]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
