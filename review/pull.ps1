@@ -39,10 +39,12 @@ public static class P {
    if(best>60){wide++; if(sWide<0)sWide=f.at; lWide=Math.Max(lWide,f.at-sWide); if(best>worstWide){worstWide=best;worst=" at "+(int)f.at+" ms, x "+(end-best)+" to "+end;}} else sWide=-1; }
   return seen+" pictures (longest pause "+(int)gapT+" ms); page's end not at the window's end: "+off+" (end not seen: "+nored+", most "+worstOff+" px, longest "+(int)lOff+" ms); bare wallpaper wider than 60 px: "+wide+" (widest "+worstWide+", longest "+(int)lWide+" ms"+worst+")"; }
  // the pictures under each other, one line of 3 pixels for each: time runs down
+ public static string Smear(double until){ var w=new List<int>(); double s=-1,l=0; int cut=0; foreach(var f in Frames){ if(f.at>until)break; int n=0; foreach(int c in f.row) if(Red(c))n++; w.Add(n); if(n==0)cut++; if(n>60){ if(s<0)s=f.at; l=Math.Max(l,f.at-s);} else s=-1; } w.Sort(); return "red end (14 px at rest): middle "+w[w.Count/2]+", 95 of 100 below "+w[w.Count*95/100]+", widest "+w[w.Count-1]+" px, over 60 px at most "+(int)l+" ms at a stretch; cut off in "+cut+" of "+w.Count; }
  public static void Film(string file){ int n=Math.Min(Frames.Count,700); using(var b=new System.Drawing.Bitmap(960,Math.Max(1,n*2))){ for(int i=0;i<n;i++) for(int x=0;x<960;x++){ var c=System.Drawing.Color.FromArgb(Frames[i].row[x*2]|unchecked((int)0xFF000000)); b.SetPixel(x,i*2,c); b.SetPixel(x,i*2+1,c);} b.Save(file,System.Drawing.Imaging.ImageFormat.Jpeg);} }
 }
 '@
 Add-Type -Namespace U -Name S -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a,uint b,string c,uint d);'
+[void][U.S]::SystemParametersInfo(0x25, 1, $NUL, 3)
 $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromArgb(255, 0, 255)); $b.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [void][U.S]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3)
 foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'latest' } else { 'test' }) }
 $z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000)
@@ -53,15 +55,15 @@ Get-Process Dockt | Stop-Process -Force; Start-Sleep 2; $f = "$env:LOCALAPPDATA\
 '<!doctype html><title>Dune</title><style>html,body{margin:0;height:100%;overflow:hidden;font:22px Segoe UI}body{background:#fff}i{position:fixed;top:0;bottom:0;width:14px}#l{left:0;background:#0a0}#r{right:0;background:#f00}p{margin:30px}div{height:60px;margin:0 30px;background:repeating-linear-gradient(90deg,#246 0 40px,#8bd 40px 80px)}</style><i id=l></i><i id=r></i>' + ('<p>Dune Coffee roasts small batches every morning, and every line here has to fold again whenever the window gets another width.</p><div></div>' * 12) | Out-File "$env:TEMP\dune.html" -Encoding utf8
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; Start-Process $edge "--no-first-run", "--no-default-browser-check", "--user-data-dir=$env:TEMP\edge", "--new-window", "file:///$($env:TEMP -replace '\\','/')/dune.html"; Start-Sleep 9
 $browser = [W]::GetForegroundWindow(); Note "browser: $(Front)"; Folder $env:USERPROFILE; Start-Sleep 3; Shot 'rest'; Seen
-function Handle { $r = New-Object W+R; [void][W]::GetWindowRect([W]::FindWindow('DocktHandle', $NUL), [ref]$r); @((($r.l + $r.r) / 2), (($r.t + $r.b) / 2)) }
+function Handle { $e = Box $browser; $k = $(if ($e.l -lt 500) { $e.r + 1 } else { $e.l - 1 }); Point 300 500; Point $k 500; Start-Sleep -Milliseconds 1200; $r = New-Object W+R; [void][W]::GetWindowRect([W]::FindWindow('DocktHandle', $NUL), [ref]$r); @((($r.l + $r.r) / 2), (($r.t + $r.b) / 2)) }
 function Box($h) { $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r); $r }
 function Pull($name, $x, $y, $xs, $ys, $seconds) { Section $name; $half = Start-ThreadJob { param($s, $dir) Add-Type -AssemblyName System.Drawing; foreach ($i in 1..4) { Start-Sleep -Milliseconds ($s * 200); $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$dir\mid$i.jpg", [Drawing.Imaging.ImageFormat]::Jpeg) } } -ArgumentList $seconds, $env:TEMP
   [P]::Go($browser, $y, [double[]]$xs, [double[]]$ys, $seconds, 620); [void](Wait-Job $half -Timeout 20)
-  Note "$name, while pulled: $([P]::Judge($seconds * 1000 + 60))"; Note "$name, with the end: $([P]::Judge(99999))"
+  Note "$name, while pulled: $([P]::Judge($seconds * 1000 + 60))"; Note "$name, smear: $([P]::Smear($seconds * 1000 + 60))"; Note "$name, with the end: $([P]::Judge(99999))"
   foreach ($i in 1..4) { if (Test-Path "$env:TEMP\mid$i.jpg") { Write-Host "PIC $name-mid$i $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\mid$i.jpg")))"; Remove-Item "$env:TEMP\mid$i.jpg" } }
   [P]::Film("$env:TEMP\film.jpg"); Write-Host "PIC $name-film $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\film.jpg")))"; Shot "$name-after"; $r = Box $browser; Note "browser afterwards $($r.l),$($r.t) $($r.r-$r.l)x$($r.b-$r.t)" }
 function Wave($x, $wide, $times) { 0..200 | ForEach-Object { $x + $wide * [math]::Sin($_ / 200 * 2 * [math]::PI * $times) } }
-$h = Handle; Note "handle at $h"
+$h = Handle; Note "handle at $h"; Shot 'handle'
 Pull 'handle-wide' $h[0] $h[1] (Wave $h[0] 400 4) (,$h[1] * 201) 10
 $h = Handle; Pull 'handle-narrow' $h[0] $h[1] (Wave $h[0] 90 10) (,$h[1] * 201) 10
 $r = Box $browser; $x = $(if ($r.l -lt 500) { $r.r - 4 } else { $r.l + 4 }); Pull 'edge-wide' $x 760 (Wave $x 400 4) (,760 * 201) 10
