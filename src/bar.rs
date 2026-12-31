@@ -790,7 +790,7 @@ pub fn show_bar(view: &str) {
         }
         focus_page();
         to_page(format!("{{\"type\":\"show\",\"view\":\"{view}\",\"max\":{}}}", (room as f64 * 96.0 / dpi as f64) as i32));
-        if APPS_AT.load(Relaxed) == 0 || ticks() - APPS_AT.load(Relaxed) > 300_000 {
+        if APPS_AT.load(Relaxed) == 0 || ticks() - APPS_AT.load(Relaxed) > 300_000 || apps::outdated() {
             APPS_AT.store(ticks(), Relaxed);
             APP_WORK.add(apps::list, false);
         }

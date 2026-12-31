@@ -2,16 +2,30 @@
 use crate::base::*;
 use crate::pictures;
 use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::UI::Shell::*;
 use windows::core::*;
 
+/// Whether the list the page has was made with Kept in place of File Explorer.
+static WITH_KEPT: AtomicBool = AtomicBool::new(false);
+
+fn kept_instead() -> bool {
+    reg_text("Software\\Kept", "Program").is_some_and(|p| std::path::Path::new(&p).is_file())
+}
+
+/// Kept took the place of File Explorer, or gave it back, since the list was made: it is out of date.
+pub fn outdated() -> bool {
+    WITH_KEPT.load(Relaxed) != kept_instead()
+}
+
 /// Sends the page the list, and remembers it: only these may be started.
 pub fn list() {
     let mut ids = BTreeSet::new();
     // folders open in Kept: File Explorer would open Kept too, so only Kept is offered
-    let kept = reg_text("Software\\Kept", "Program").is_some_and(|p| std::path::Path::new(&p).is_file());
+    let kept = kept_instead();
+    WITH_KEPT.store(kept, Relaxed);
     let mut js = String::from("{\"type\":\"apps\",\"list\":[");
     unsafe {
         let Ok(folder) = SHCreateItemFromParsingName::<_, _, IShellItem>(w!("shell:AppsFolder"), None) else { return };
