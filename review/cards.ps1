@@ -25,11 +25,8 @@ function Zone($c, $w) { $hit = (State) -match "^zone $c $([regex]::Escape($w)) "
 function Lay($name, $rows) { Section $name; Off; Put 'tiling=0', 'language=en', 'town=Riyadh'; [IO.File]::WriteAllLines("$dir\desk.txt", [string[]]($rows | ForEach-Object { $_ -replace ' ', "`t" })); On; Rest; Point 200 600; Note "before: $((Cards) -replace ' size.*' -replace 'widget ' -join ' | ')" }
 function Try-Card($name, $c) { if ($c -eq 'sky') { Zone sky 'Sky 0' } else { Zone pc 'Page 1'; Start-Sleep 2; Zone pc 'App 0' }; Note "$c grown: $((Cards) -replace ' size.*' -replace 'widget ' -join ' | ') | notch $(Notch) | $((State) -match "^card $c " | Select-Object -First 1)"; Shot "$name-$c"; Press 200 600 1200; Note "$c shut: $((Cards) -replace ' size.*' -replace 'widget ' -join ' | ')" }
 $full = 'clock 1572 60 2', 'calendar 1572 244 2', 'weather 1572 612 2', 'song 1572 796 2', 'world 1220 60 2', 'notes 1220 244 2', 'pc 1220 612 2', 'sky 1220 796 2'
-Lay 'full columns, room at the left' $full; Try-Card 'full' 'sky'; Try-Card 'full' 'pc'
-Lay 'one column, the last place free' @('clock 1572 60 2', 'weather 1572 244 2', 'pc 1572 428 2', 'sky 1572 612 2'); Try-Card 'room' 'sky'; Try-Card 'room' 'pc'
-Lay 'one full column' @('clock 1572 60 2', 'weather 1572 244 2', 'pc 1572 428 2', 'song 1572 612 2', 'sky 1572 796 2'); Try-Card 'one' 'sky'; Try-Card 'one' 'pc'
-Lay 'alone low down' @('sky 1000 780 2', 'pc 300 760 2'); Try-Card 'low' 'sky'; Try-Card 'low' 'pc'
 Section 'a key another app holds'
-Off; Put 'tiling=1'; [void][W]::RegisterHotKey($Z, 5, 9, 0x4E); [void][W]::RegisterHotKey($Z, 6, 13, 0x25)
-foreach ($g in 'en', 'ar') { Off; Put "language=$g"; On; DocktPage 10; Start-Sleep 1; Wheel 960 700 -30; if ($g -eq 'en') { Press 762 796 1500 } else { Press 1068 794 1500 }; Shot "more-$g"; Wheel 960 700 -30; Shot "more-$g-down" }
+Off; Put 'tiling=1'; Note "Dockt runs: $([bool](Get-Process Dockt -ErrorAction SilentlyContinue)); I hold Win+Alt+N: $([W]::RegisterHotKey($Z, 5, 9, 0x4E)), Win+Alt+Shift+Left: $([W]::RegisterHotKey($Z, 6, 13, 0x25))"
+foreach ($g in 'en', 'ar') { Off; Put "language=$g"; On; DocktPage 10; Start-Sleep 1; Wheel 960 700 -30; Press $(if ($g -eq 'en') { 762 } else { 1158 }) 796 1500; Wheel 960 700 -30; Shot "more-$g"
+  [void][W]::PostMessage([W]::FindWindow('DocktEdit', $NUL), 0x10, $Z, $Z); Start-Sleep 1; $a = "$(Front)"; With 0x5B, 0x12 0x4E 900; Note "after Win+Alt+N: $a, now $(Front)" }
 exit 0
