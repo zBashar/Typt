@@ -1,5 +1,5 @@
 # Tiling by hand: windows dragged by their titles, pulled at their edges, put down, brought back, closed; the layouts from the notch; off again.
-. "$PSScriptRoot\common.ps1"; Fresh; DocktOff; Put @('tile=1', 'tile_used=1'); DocktOn
+. "$PSScriptRoot\common.ps1"; Fresh; DocktOff; Put @('tiling=1', 'tile_used=1'); DocktOn
 function Drag($x, $y, $to, $down, $wait = 1600) { Point $x $y; [W]::mouse_event(2, 0, 0, 0, $Z); foreach ($k in 1..24) { [void][W]::SetCursorPos([int]($x + ($to - $x) * $k / 24), [int]($y + ($down - $y) * $k / 24)); [W]::mouse_event(1, 1, 0, 0, $Z); Start-Sleep -Milliseconds 25 }; Start-Sleep -Milliseconds 400; Small "drag-$script:n" 0 0 1920 1080 0.4; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait; $script:n++ }
 $script:n = 1; $all = @()
 function Say1($t) { $k = 0; $r = $all | ForEach-Object { $k++; $_.Refresh(); if (-not $_.HasExited) { $q = Rect $_.MainWindowHandle; "$k $($q.l),$($q.t) $($q.r - $q.l)x$($q.b - $q.t)" } }; Note "${t}: $($r -join ' | ')"; Shot ($t -replace '[^a-z0-9]+', '-') }
@@ -14,5 +14,5 @@ $q = Rect $all[3].MainWindowHandle; Press ($q.r - 125) ($q.t + 14) 1800; Say1 't
 $q = Rect $all[2].MainWindowHandle; Press ($q.r - 25) ($q.t + 14) 2000; Say1 'third closed'; $c = Start-Process charmap -PassThru; Start-Sleep 2; Say1 'a small tool open'; With 0x5B 0x44 1800; Say1 'Win D'; With 0x5B 0x44 1800; Say1 'Win D again'
 foreach ($k in 0x25, 0x27, 0x26, 0x28) { With @(0x5B, 0x12) $k 1300; Say1 "Win Alt arrow $k" }
 $a = Start-Process notepad -WindowStyle Maximized -PassThru; $all += $a; Start-Sleep 2; Say1 'one that starts maximized'
-$c.Kill(); DocktOff; DocktOn; Say1 'Dockt anew with the windows open'; Put @('tile=0'); DocktOff; Put @('tile=0'); DocktOn; Say1 'tiling off'
+$c.Kill(); DocktOff; DocktOn; Say1 'Dockt anew with the windows open'; Put @('tiling=0'); DocktOff; Put @('tiling=0'); DocktOn; Say1 'tiling off'
 $all | ForEach-Object { if (-not $_.HasExited) { $_.Kill() } }; Crashes; Which; exit 0
