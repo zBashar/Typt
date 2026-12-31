@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [sniptdo, sniptdoar]
+        part: [snipt2, snipt2ar]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
