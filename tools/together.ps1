@@ -112,6 +112,10 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
   Check "$look`: Typt opens and closes, Snipt's menu opens ($open, $shut, $snipt; in front: $front, then $(Front))" ($open -and $shut -and $snipt)
 }
 
+# the light Frosted bar over a light window keeps an edge: to be looked at
+$stamp++; "look=Frosted`r`ncolour=`r`ndark=0`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii; Start-Sleep 4
+Bar; [void](Until 4 { Typt }); Start-Sleep 1; Shot 'frosted-light'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
+
 # 1b  one that someone made: Snipt and Typt wear it, a version that knows only the eight wears the one it is made of
 $own = @(
   'name=Night sea;base=Frosted;colour=2EC4B6;dark=1;ground=0B2A3F;text=E8FFFB;clear=0.45;blur=34;grain=0.35;round=22;line=1;line_colour=2EC4B6;glow=0.6;bold=1',

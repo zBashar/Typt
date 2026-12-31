@@ -96,6 +96,8 @@ pub fn message(own: &Own, t: &Tints, windows_dark: bool, back: &str, saved: &[Ma
     let style = own.style();
     // what the rows are read on, as one solid colour
     let under = t.under();
+    // Frosted has no line around it, and the light bar was lost over a light window; one who made a style without a line keeps it so
+    let bare = t.shape == Shape::Frosted && t.panel_line.a <= 0. && own.worn().is_none_or(|m| m.line.is_none());
     let vars = [
         ("--bg", solid(t.base)),
         ("--panel", solid(under)),
@@ -107,7 +109,7 @@ pub fn message(own: &Own, t: &Tints, windows_dark: bool, back: &str, saved: &[Ma
         ("--accent-edge", solid(t.accent_edge)),
         ("--accent-text", solid(t.accent_text)),
         ("--hair", t.field_line),
-        ("--edge", if t.back == 8 { none } else { t.panel_line }),
+        ("--edge", if t.back == 8 { none } else if bare { of_ink(if t.dark { 0.16 } else { 0.2 }) } else { t.panel_line }),
         ("--line", if flat { solid(t.line.over(under)) } else { t.line }),
         ("--fill", t.card),
         ("--field", t.field),
