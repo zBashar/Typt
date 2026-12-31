@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [hand, looks]
+        part: [kept]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
