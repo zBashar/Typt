@@ -144,6 +144,7 @@ Check (Wait { (Running) -ge 1 } 15) "the program runs again afterwards"
 Check (Wait { Away } 15) "with the taskbar of Windows away"
 Check (Test-Path "$own\mine.txt") "the settings folder is as it was"
 if (-not $OwnStart) { Check ($null -eq (Started)) "someone who turned off starting with Windows keeps it off" }
+foreach ($k in 1..20) { if (@(Get-ChildItem $home_).Count -le 2) { break }; Start-Sleep -Milliseconds 250 } # the program that starts again clears them away
 Check (@(Get-ChildItem $home_).Count -eq 2) "no old files are left lying: $((Get-ChildItem $home_).Name -join ', ')"
 
 # ---- removing, with the program running
