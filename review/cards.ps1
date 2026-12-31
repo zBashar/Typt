@@ -21,7 +21,7 @@ function Notch { [W]::IsWindowVisible([W]::FindWindow('DocktSheet', $NUL)) }
 function Cards { (State) -match '^widget ' }
 function Rest { (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1 }
 
-function Zone($c, $w) { $z = (State) -match "^zone $c $([regex]::Escape($w)) " | Select-Object -First 1; if (-not $z) { Note "${c}: no $w"; return }; $q = $z -split ' '; Press ([int]$q[4]) ([int]$q[5]) 1300 }
+function Zone($c, $w) { $hit = (State) -match "^zone $c $([regex]::Escape($w)) " | Select-Object -First 1; if (-not $hit) { Note "${c}: no $w"; return }; $q = $hit -split ' '; Press ([int]$q[4]) ([int]$q[5]) 1300 }
 function Lay($name, $rows) { Section $name; Off; Put 'tiling=0', 'language=en', 'town=Riyadh'; [IO.File]::WriteAllLines("$dir\desk.txt", [string[]]($rows | ForEach-Object { $_ -replace ' ', "`t" })); On; Rest; Point 200 600; Note "before: $((Cards) -replace ' size.*' -replace 'widget ' -join ' | ')" }
 function Try-Card($name, $c) { if ($c -eq 'sky') { Zone sky 'Sky 0' } else { Zone pc 'Page 1'; Start-Sleep 2; Zone pc 'App 0' }; Note "$c grown: $((Cards) -replace ' size.*' -replace 'widget ' -join ' | ') | notch $(Notch) | $((State) -match "^card $c " | Select-Object -First 1)"; Shot "$name-$c"; Press 200 600 1200; Note "$c shut: $((Cards) -replace ' size.*' -replace 'widget ' -join ' | ')" }
 $full = 'clock 1572 60 2', 'calendar 1572 244 2', 'weather 1572 612 2', 'song 1572 796 2', 'world 1220 60 2', 'notes 1220 244 2', 'pc 1220 612 2', 'sky 1220 796 2'
