@@ -1,0 +1,19 @@
+# The four apps, installed as anyone would install them, on clean Windows machines. Publishes nothing.
+name: review
+on:
+  push:
+    branches: [claude/project-thread-4idb27]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [hand, looks]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: ./review/${{ matrix.part }}.ps1
