@@ -1,0 +1,25 @@
+# Pictures of the bar's page for the films, only when a commit asks for them. Publishes nothing.
+name: film
+on:
+  push:
+    branches: ["claude/**"]
+permissions:
+  contents: read
+jobs:
+  film:
+    if: contains(github.event.head_commit.message, '[film]')
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        sets: ["file sum inch col app", "ico emo keys text qr clip", "ar arui look-windows look-mac look-liquid-glass look-aero", "look-clear look-linux look-kashkool look-frosted"]
+    steps:
+      - uses: actions/checkout@v7
+      - shell: pwsh
+        run: |
+          $env:SITE = [regex]::Match((Get-Content src\web.rs -Raw), 'ORIGIN: &str = "([^"]+)"').Groups[1].Value
+          npm install --prefix tools\film --no-save playwright 2>&1 | Select-Object -Last 1
+          node tools\film\film.js ${{ matrix.sets }}
+          foreach ($f in Get-ChildItem tools\film\out) { "SHOT $($f.Name) " + ([Convert]::ToBase64String([IO.File]::ReadAllBytes($f.FullName)) -replace "(..)", '$1.') }
+          exit 0
