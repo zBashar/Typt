@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [shell, cards2, cards2ar]
+        part: [tiles, tilesar]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
