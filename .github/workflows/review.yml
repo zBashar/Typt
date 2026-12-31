@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [dockdo, dockdoar, sniptdo, sniptdoar]
+        part: [snipt3, snipt3ar]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
