@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [final, alarms, alarmsar, notchar, slidear, stylesar, stylesdark, walk]
+        part: [slowkept, slowsnipt, slowtypt]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
