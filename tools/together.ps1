@@ -116,6 +116,15 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
 $stamp++; "look=Frosted`r`ncolour=`r`ndark=0`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii; Start-Sleep 4
 Bar; [void](Until 4 { Typt }); Start-Sleep 1; Shot 'frosted-light'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
 
+# Clear has no pane: over a window it gets a ground of its own, over the desktop it has none. To be looked at
+foreach ($dark in 0, 1) {
+  $stamp++; "look=Clear`r`ncolour=`r`ndark=$dark`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii; Start-Sleep 4
+  Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot "clear-window-$dark"; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
+}
+$shell = New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep 2
+Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot 'clear-desktop'; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
+$shell.UndoMinimizeALL(); Start-Sleep 2
+
 # 1b  one that someone made: Snipt and Typt wear it, a version that knows only the eight wears the one it is made of
 $own = @(
   'name=Night sea;base=Frosted;colour=2EC4B6;dark=1;ground=0B2A3F;text=E8FFFB;clear=0.45;blur=34;grain=0.35;round=22;line=1;line_colour=2EC4B6;glow=0.6;bold=1',

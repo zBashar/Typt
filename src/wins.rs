@@ -2,6 +2,7 @@
 use crate::base::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows::Win32::Graphics::Gdi::{GetWindowRgnBox, RGN_ERROR};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
@@ -61,6 +62,49 @@ unsafe extern "system" fn each(window: HWND, to: LPARAM) -> BOOL {
         list.push((window.0 as isize, title));
     }
     (list.len() < 60).into()
+}
+
+/// Does anything lie between this part of the screen and the desktop? Windows, and also cards that lie on the desktop:
+/// whatever has words of its own. What no press ever meets (shadows, veils) does not count.
+pub fn covered(part: &RECT) -> bool {
+    struct Look {
+        part: RECT,
+        found: bool,
+    }
+    unsafe extern "system" fn each(window: HWND, to: LPARAM) -> BOOL {
+        unsafe {
+            let look = &mut *(to.0 as *mut Look);
+            let mut class = [0u16; 32];
+            let length = GetClassNameW(window, &mut class) as usize;
+            let class = String::from_utf16_lossy(&class[..length]);
+            if class == "Progman" {
+                return false.into(); // the desktop itself: nothing is under it
+            }
+            if class == "WorkerW" || !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() || GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0 {
+                return true.into();
+            }
+            let (mut process, mut cloaked) = (0u32, 0u32);
+            GetWindowThreadProcessId(window, Some(&mut process));
+            _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
+            if process == GetCurrentProcessId() || cloaked != 0 {
+                return true.into();
+            }
+            let mut r = RECT::default();
+            _ = GetWindowRect(window, &mut r);
+            // cut to a shape: only that is there
+            let mut cut = RECT::default();
+            if GetWindowRgnBox(window, &mut cut) != RGN_ERROR {
+                r = RECT { left: r.left + cut.left, top: r.top + cut.top, right: r.left + cut.right, bottom: r.top + cut.bottom };
+            }
+            // a few pixels are the border that cannot be seen
+            let (wide, high) = (r.right.min(look.part.right) - r.left.max(look.part.left), r.bottom.min(look.part.bottom) - r.top.max(look.part.top));
+            look.found = wide > 10 && high > 10;
+            (!look.found).into()
+        }
+    }
+    let mut look = Look { part: *part, found: false };
+    unsafe { _ = EnumWindows(Some(each), LPARAM(&mut look as *mut _ as isize)) }
+    look.found
 }
 
 /// The open windows, the front one first: a number for each, its title and its program.

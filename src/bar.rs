@@ -311,7 +311,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":14,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":15,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -412,7 +412,18 @@ fn wear() {
         dark_title(tool);
     }
     if shown() {
+        let mut r = RECT::default();
+        unsafe { _ = GetWindowRect(bar(), &mut r) }
+        ground(&r);
         shape();
+    }
+}
+
+/// Clear has nothing behind its lines, so over another window the words of both would stand in each other: there the page
+/// lays a ground of its own. Over the desktop it stays clear.
+fn ground(r: &RECT) {
+    if crate::style::look().back == 5 {
+        to_page(format!("{{\"type\":\"over\",\"on\":{}}}", crate::wins::covered(r)));
     }
 }
 
@@ -757,6 +768,7 @@ pub fn show_bar(view: &str) {
         let (r, dpi) = stand();
         let height = r.bottom - r.top;
         let room = height - px(7.);
+        ground(&r);
         // for liquid glass: what is on the screen where the bar comes, unless the bar itself has only just gone from there
         if !shown() && ticks().wrapping_sub(HIDDEN_AT.load(Relaxed)) > 60 {
             glass::look(&RECT { left: r.left, top: r.top, right: r.right, bottom: r.top + height }, dpi as f32 / 96.);
