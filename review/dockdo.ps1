@@ -1,0 +1,15 @@
+# The dock used by hand: files dropped, icons customised, long names, many downloads, the Downloads and bin menus, a window's own menu, middle click, scrolling, keyboard.
+param($g = 'en')
+. "$PSScriptRoot\common.ps1"; Fresh; if ($g -ne 'en') { Speak $g }
+$dl = "$env:USERPROFILE\Downloads"; foreach ($k in 1..60) { Set-Content "$dl\DUNE campaign photo number $k with a long name that goes on.jpg" 'x' }; mkdir "$dl\مجلد دون" -Force | Out-Null
+function Dock { @(Parts 'DocktDock') | Where-Object { $_.Name } }
+Note "dock: $((Dock | ForEach-Object { "$($_.Kind):$($_.Name)@$($_.X),$($_.Y)" }) -join ' | ')"
+$d = Dock | Where-Object { $_.Name -match '^(Downloads|التنزيلات)' } | Select-Object -First 1; Press $d.X $d.Y 1800; Shot "$g-downloads"; Note "downloads: front $(Front); $((@(Parts 'DocktStack') | Where-Object Name | ForEach-Object Name | Select-Object -First 12) -join ' | ')"; Wheel 960 800 -5; Start-Sleep 1; Shot "$g-downloads-scrolled"; Say '{ESC}' 700; Shot "$g-downloads-closed"
+Right $d.X $d.Y 1200; Shot "$g-downloads-menu"; Say '{ESC}' 500; $b = Dock | Where-Object { $_.Name -match '^(Recycle|سلة)' } | Select-Object -First 1; Press $b.X $b.Y 2500; Note "bin: front $(Front)"; Say '%{F4}' 900; Right $b.X $b.Y 1200; Shot "$g-bin-menu"; Say '{ESC}' 500
+$e = Dock | Where-Object { $_.Name -match 'Edge' } | Select-Object -First 1; Right $e.X $e.Y 1200; $m = @(Parts 'DocktMenu') | Where-Object Name; Note "app menu: $(($m | ForEach-Object Name) -join ' | ')"; Shot "$g-app-menu"; $c = $m | Where-Object { $_.Name -match '^(Customize|Customise|تخصيص)' } | Select-Object -First 1; if ($c) { Press $c.X $c.Y 2500; Shot "$g-customise"; Note "customise: front $(Front); $((@(Parts 'DocktEdit') | Where-Object Name | ForEach-Object Name | Select-Object -Skip 18 -First 30) -join ' | ')"; Say '{ESC}' }
+$n = Start-Process notepad "`"$dl\DUNE campaign photo number 1 with a long name that goes on.jpg`"" -PassThru; Start-Sleep 3; $t = Dock | Where-Object { $_.Name -match 'Notepad' } | Select-Object -First 1; Point $t.X $t.Y; Start-Sleep 2; Shot "$g-preview"; Right $t.X $t.Y 1200; Shot "$g-running-menu"; Note "running menu: $((@(Parts 'DocktMenu') | Where-Object Name | ForEach-Object Name) -join ' | ')"; Say '{ESC}' 500
+Press $t.X $t.Y 1500; Note "one press: $(Front)"; Press $t.X $t.Y 1500; Note "a second press: $(Front)"; Press $t.X $t.Y 1500; Note "a third press: $(Front)"
+Point $t.X $t.Y; [W]::mouse_event(0x20, 0, 0, 0, $Z); [W]::mouse_event(0x40, 0, 0, 0, $Z); Start-Sleep 3; Note "middle click: notepads $(@(Get-Process notepad).Count)"; Wheel $t.X $t.Y -2; Start-Sleep 1; Note "wheel on the icon: $(Front)"
+With @(0x5B) 0x54 1200; Shot "$g-win-t"; Say '{RIGHT}' 400; Say '{RIGHT}' 400; Shot "$g-win-t-right"; Say '{ESC}' 500
+Get-Process notepad | Stop-Process -Force; $g2 = Rect ([W]::FindWindow('DocktDock', $NUL)); Right 700 1040 1200; Shot "$g-dock-ground-menu"; Note "ground menu: $((@(Parts 'DocktMenu') | Where-Object Name | ForEach-Object Name) -join ' | ')"; Say '{ESC}'
+Crashes; Which; exit 0
