@@ -47,7 +47,7 @@ Add-Type -Namespace U -Name S -MemberDefinition '[DllImport("user32.dll",CharSet
 [void][U.S]::SystemParametersInfo(0x25, 1, $NUL, 3)
 $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromArgb(255, 0, 255)); $b.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [void][U.S]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3)
 foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'latest' } else { 'test' }) }
-$z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000)
+$z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; Apart; $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000); Stay
 [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 12; Say '{ESC}'; Say '{ESC}'; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }
 if (-not (Get-Process Dockt -ErrorAction SilentlyContinue)) { Note 'STOP: Dockt does not run'; exit 1 }
 Note "Dockt $((Get-Item "$env:ProgramFiles\Dockt\Dockt.exe").VersionInfo.ProductVersion), Kept $((Get-Item "$env:ProgramFiles\Kept\Kept.exe").VersionInfo.ProductVersion)"
@@ -70,4 +70,5 @@ $r = Box $browser; $x = $(if ($r.l -lt 500) { $r.r - 4 } else { $r.l + 4 }); Pul
 $r = Box $browser; $sx = $r.l + ($r.r - $r.l) * 0.6; $sy = $r.t + 16; $dx = 0..200 | ForEach-Object { $k = $_ / 200; $m = [math]::Min(1.0, [math]::Min($k, 1 - $k) * 3); $sx + (1400 - $sx) * $m }; $dy = 0..200 | ForEach-Object { $k = $_ / 200; $m = [math]::Min(1.0, [math]::Min($k, 1 - $k) * 3); $sy + 200 * $m }
 Pull 'carry' $sx $sy $dx $dy 6
 Section 'Short look at the rest'; With 0x5B 0x45 3000; Note "Win+E -> $(Front)"; With 0x5B 0x53 1500; Note "Win+S -> $(Front)"; Say '{ESC}'; With 0x10 0x20 1500; Note "Shift+Space -> $(Front)"; Say '{ESC}'; Note "crash files: $((Get-ChildItem "$env:LOCALAPPDATA\Dockt" -Filter *crash* -ErrorAction SilentlyContinue).Count)"; Shot 'end'
+Which
 exit 0

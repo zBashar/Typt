@@ -5,4 +5,5 @@ Menu 'without'; Fresh; Menu 'with'; Get-Process Dockt | Stop-Process -Force; Sta
 Section 'names'
 function Names($c, $t) { $h = [W]::FindWindow($c, $NUL); $w = [Windows.Automation.AutomationElement]::FromHandle($h); $a = $w.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition); Note "${t}: $($a.Count) parts: $((@($a | ForEach-Object { $_.Current.Name } | Where-Object { $_ }) | Select-Object -First 25) -join ' | ')" }
 DocktPage 6; Names 'DocktEdit' 'settings'; Say '{ESC}'; Names 'DocktDock' 'dock'; Names 'Dockt' 'notch'; With @() 0x5B 1500; Names 'DocktFind' 'search'; Say '{ESC}'
+Which
 exit 0

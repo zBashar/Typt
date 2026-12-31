@@ -51,7 +51,7 @@ Add-Type -Namespace U -Name S -MemberDefinition '[DllImport("user32.dll",CharSet
 [void][U.S]::SystemParametersInfo(0x25, 1, $NUL, 3)
 $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromArgb(255, 0, 255)); $b.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [void][U.S]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3)
 foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'latest' } else { 'latest' }) }
-$z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000)
+$z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; Apart; $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000); Stay
 [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 12; Say '{ESC}'; Say '{ESC}'; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }
 if (-not (Get-Process Dockt -ErrorAction SilentlyContinue)) { Note 'STOP: Dockt does not run'; exit 1 }
 Note "Dockt $((Get-Item "$env:ProgramFiles\Dockt\Dockt.exe").VersionInfo.ProductVersion), Kept $((Get-Item "$env:ProgramFiles\Kept\Kept.exe").VersionInfo.ProductVersion)"
@@ -75,4 +75,5 @@ foreach ($with in 'dockt', 'alone') {
   if ($with -eq 'alone') { Get-Process Dockt | Stop-Process -Force; Start-Sleep 4; Note "Dockt runs: $([bool](Get-Process Dockt -ErrorAction SilentlyContinue))" }
   Lift "$with-browser" $browser 16; Lift "$with-kept" $kept 16
 }
+Which
 exit 0

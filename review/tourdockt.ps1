@@ -11,4 +11,5 @@ Right 960 12 1500; Shot "$g-notch-menu"; Say '{ESC}'; Point 300 500; Start-Sleep
 Section 'the dock'
 Point 994 1039; Start-Sleep 2; Shot "$g-dock-hover"; Right 700 1070 1300; Shot "$g-dock-empty-menu"; Say '{ESC}'; Right 994 1039 1500; Shot "$g-dock-menu"; Say '{ESC}'; Right 300 600 1500; Shot "$g-desktop-menu"; Say '{ESC}'
 With 0x5B 0x41 1800; Shot "$g-win-a"; Say '{ESC}'; With 0x5B 0x4E 1800; Shot "$g-win-n"; Say '{ESC}'; With @() 0xAF 900; Shot "$g-volume"
-Seen; Get-ChildItem "$env:LOCALAPPDATA\Dockt\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { Note "CRASH $(Get-Content $_ -Raw)" }; exit 0
+Seen; Get-ChildItem "$env:LOCALAPPDATA\Dockt\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { Note "CRASH $(Get-Content $_ -Raw)" }; Which
+exit 0
