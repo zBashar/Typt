@@ -1,1 +1,1 @@
-& "$PSScriptRoot\ring.ps1" ar
+& "$PSScriptRoot\ring.ps1" 'ar'

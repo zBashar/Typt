@@ -1,13 +1,23 @@
-# Kept: Tab through the window and the settings, what holds the focus and whether its ring shows.
+# Alarm and timer: when they ring, twice at once, while a panel is open, while something is full screen, in both languages.
 param($g = 'en')
-. "$PSScriptRoot\common.ps1"; Install 'Kept' 'latest'; Start-Sleep 4; if ($g -ne 'en') { Speak $g }
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes -ErrorAction SilentlyContinue
-function Now { try { $e = [Windows.Automation.AutomationElement]::FocusedElement.Current; "$($e.ControlType.ProgrammaticName -replace 'ControlType.')/$($e.Name)" } catch { 'none' } }
-$d = "$env:USERPROFILE\Dune"; mkdir "$d\Cups", "$d\Many" -Force | Out-Null; foreach ($n in 0, 1, 2, 3, 11, 100, 900) { [IO.File]::WriteAllBytes("$d\size $n.txt", (New-Object byte[] $n)) }; 1..600 | ForEach-Object { [IO.File]::WriteAllText("$d\Many\Dune cup $_.txt", 'x') }
-Folder $d; Start-Sleep 3; Say '{ESC}' 700; Say '{ESC}' 700; With 0x11, 0x10 0x36 900; Shot "$g-sizes"
-foreach ($i in 1..26) { Say '{TAB}' 220; Note "tab $i $(Now)"; if ($i -in 1, 3, 6, 10, 14, 18) { Shot "$g-tab$i" } }; foreach ($i in 1..4) { Say '+{TAB}' 220; Note "back $i $(Now)" }
-Folder $d; With 0x11 0x46 900; Paste 'dune cup' 3000; Shot "$g-search"; Say '{ESC}'; Say '{ESC}'
-With 0x11 0xBC 1300; foreach ($i in 1..40) { Say '{TAB}' 160; Note "set $i $(Now)"; if ($i -in 2, 8, 16, 26) { Shot "$g-set$i" } }; Say '{ESC}' 900
-$n = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 60
-foreach ($s in 'Mac', 'Windows', 'Aero', 'Liquid Glass') { $n += 10; Tell "look=$s`r`ndark=0`r`nby=Dockt`r`nstamp=$n"; Folder $d; Say '{HOME}' 500; Shot "$g-pick-$($s -replace ' ')" }
-Get-ChildItem "$env:LOCALAPPDATA\*\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { Note "CRASH $_ $(Get-Content $_ -Raw)" }; exit 0
+. "$PSScriptRoot\common.ps1"; Fresh; if ($g -ne 'en') { Speak $g }
+function Beside($n) { foreach ($i in 1..3) { Small "$n-$i" 460 0 1000 620 1; Start-Sleep -Milliseconds 900 } }
+function At($plus) { $t = (Get-Date).AddMinutes($plus); $t.Hour * 60 + $t.Minute }
+$w1 = if ($g -eq 'en') { 'Call the printer about the 200 cups for the DUNE opening on Thursday evening' } else { 'اتصل بالمطبعة بخصوص أكواب افتتاح DUNE مساء الخميس قبل الساعة الخامسة' }
+DocktOff; [IO.File]::WriteAllLines("$DF\desk.txt", [string[]]("timer`t300`t300`t2", "clock`t700`t300`t2", "stopwatch`t1100`t300`t2")); [IO.File]::WriteAllLines("$DF\desk-look.txt", [string[]]('gap 16', 'all size 1'))
+while ((Get-Date).Second -gt 25) { Start-Sleep 1 }
+[IO.File]::WriteAllLines("$DF\alarms.txt", [string[]]("1`t$(At 1)`t0`t$w1`t", "1`t$(At 1)`t127`t`t", "1`t$(At 3)`t62`tDUNE`tnotepad.exe")); DocktOn
+DocktPage 16; Small "$g-page" 460 240 1000 640 1; Say '{ESC}'
+Note "it is $(Get-Date -Format HH:mm:ss)"; while ((Get-Date).Second -gt 3) { Start-Sleep -Milliseconds 300 }; Start-Sleep 1; Beside "$g-alarm"; Shot "$g-alarm-whole"
+Get-Content "$DF\alarms.txt" | ForEach-Object { Note "file: $_" }; Start-Sleep 20; Small "$g-alarm-20s" 460 0 1000 620 1
+Press 960 26 1500; Small "$g-alarm-pressed" 460 0 1000 620 1; Say '{ESC}' 900; Small "$g-alarm-after" 460 0 1000 620 1
+# The third one opens notepad, while a program fills the screen.
+Start-Process "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" "--no-first-run", "--no-default-browser-check", "--user-data-dir=$env:TEMP\e", "--kiosk", "about:blank"
+$end = (Get-Date).AddSeconds(150); while ((Get-Date) -lt $end -and -not (Get-Process notepad -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }; Note "notepad came: $([bool](Get-Process notepad -ErrorAction SilentlyContinue)) at $(Get-Date -Format HH:mm:ss), front $(Front)"; Beside "$g-full"; Shot "$g-full-whole"
+Get-Process msedge, notepad -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Small "$g-after-full" 460 0 1000 620 1
+# A timer of four seconds, started by its own file, then one more while the notch is open.
+$now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); DocktOff; $f = Get-ChildItem $DF -Filter '*timer*'; Note "timer file: $($f.Name): $(if ($f) { (Get-Content $f.FullName) -join ' / ' })"
+$n = if ($f) { $f.FullName } else { "$DF\timer.txt" }; [IO.File]::WriteAllLines($n, [string[]]("timer 60000 $([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 22000) 0", 'quick 300000 600000 1500000', 'stopwatch 0 0')); DocktOn
+Beside "$g-timer-runs"; Press 960 26 1200; Small "$g-timer-notch" 460 0 1000 620 1; Start-Sleep 9; Beside "$g-timer-end"; Shot "$g-timer-end-whole"; Say '{ESC}' 900; Beside "$g-timer-closed"
+Press 425 370 1200; Shot "$g-timer-card-pressed"; Get-Content $n | ForEach-Object { Note "timer: $_" }
+Crashes; exit 0
