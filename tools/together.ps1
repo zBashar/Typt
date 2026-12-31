@@ -121,12 +121,14 @@ foreach ($dark in 0, 1) {
   $stamp++; "look=Clear`r`ncolour=`r`ndark=$dark`r`nstamp=$stamp`r`nby=Kept`r`n" | Out-File "$work\style\style.txt" -Encoding ascii; Start-Sleep 4
   Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot "clear-window-$dark"; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
 }
+$tests = (Resolve-Path 'build\tests.exe').Path
 $shell = New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep 2
-# a message box of Windows does not go away with the others
-Add-Type -Namespace Box -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
-for ($i = 0; $i -lt 5 -and ($box = [Box.Win]::FindWindowW('#32770', $null)) -ne [IntPtr]::Zero; $i++) { [void][Box.Win]::PostMessageW($box, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 1 }
 Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot 'clear-desktop'; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
+# a message box of Windows stays in the middle of these machines, so the bare desktop is asked for beside it
+Check 'beside it, Typt finds the bare desktop' ((& $tests covered 1010 260 1650 960) -eq 'false')
+Check 'under it, Typt finds the box' ((& $tests covered 700 480 900 600) -eq 'true')
 $shell.UndoMinimizeALL(); Start-Sleep 2
+Check 'Typt finds the windows that are back' ((& $tests covered 1010 260 1240 960) -eq 'true')
 
 # 1b  one that someone made: Snipt and Typt wear it, a version that knows only the eight wears the one it is made of
 $own = @(

@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use typt::base::*;
 use typt::drives::{DRIVES, DriveList, Extra};
 use typt::*;
+use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::{DDD_REMOVE_DEFINITION, DEFINE_DOS_DEVICE_FLAGS, DefineDosDeviceW};
@@ -102,6 +103,15 @@ fn clips() -> Vec<clip::Clip> {
 }
 
 fn main() {
+    // covered left top right bottom: does Typt find a window between this part of the screen and the desktop?
+    let a: Vec<String> = std::env::args().collect();
+    if let [_, what, places @ ..] = a.as_slice()
+        && what == "covered"
+        && let [left, top, right, bottom] = places.iter().filter_map(|p| p.parse().ok()).collect::<Vec<i32>>()[..]
+    {
+        unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        return println!("{}", typt::wins::covered(&RECT { left, top, right, bottom }));
+    }
     let temp = format!("{}\\typt-tests-{}", env("TEMP"), std::process::id());
     unsafe { std::env::set_var("TYPT_FOLDER", &temp) };
     unsafe {
