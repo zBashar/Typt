@@ -122,6 +122,9 @@ foreach ($dark in 0, 1) {
   Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot "clear-window-$dark"; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
 }
 $shell = New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep 2
+# a message box of Windows does not go away with the others
+Add-Type -Namespace Box -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string c, string t); [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);'
+for ($i = 0; $i -lt 5 -and ($box = [Box.Win]::FindWindowW('#32770', $null)) -ne [IntPtr]::Zero; $i++) { [void][Box.Win]::PostMessageW($box, 0x10, [IntPtr]::Zero, [IntPtr]::Zero); Start-Sleep 1 }
 Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot 'clear-desktop'; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
 $shell.UndoMinimizeALL(); Start-Sleep 2
 
