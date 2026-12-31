@@ -174,6 +174,16 @@ fn main() {
     key(VK_SPACE, true);
     key(VK_SHIFT, true);
     check("shift+space arrives", pump(1500) == "hot");
+    // the bar is left while it waits for a new shortcut
+    bar::SHOWN.store(true, Relaxed);
+    bar::message("hotkeyoff");
+    bar::hide_bar();
+    pump(300);
+    key(VK_SHIFT, false);
+    key(VK_SPACE, false);
+    key(VK_SPACE, true);
+    key(VK_SHIFT, true);
+    check("the old shortcut works again when no new one was pressed", pump(1500) == "hot");
     bar::hot(false);
     start_with_windows(true, own_path());
     check("startup on", starts_with_windows() && reg_text(RUN, "Typt").is_some_and(|v| v.ends_with("\" hidden")));
@@ -230,6 +240,13 @@ fn main() {
     check("programs can wait", DriveList::scan(std::slice::from_ref(&base), &quick, &yes, true) == made - 1 && DriveList::scan(std::slice::from_ref(&base), &quick, &yes, false) == made + 5);
     _ = std::fs::remove_file(&quick);
     _ = std::fs::remove_dir_all(format!("{base}\\Program Files"));
+    put(&base, "تقرير ٢٠٢٤.pdf", "x");
+    let mut digits = DriveList::at(&format!("{base}\\digits.bin"));
+    DriveList::scan(std::slice::from_ref(&base), &digits.file, &yes, false);
+    check("a year is found whichever digits it is written with", digits.open() && names(&digits.find("2024", 9, false)) == ["تقرير ٢٠٢٤.pdf"] && digits.find("٢٠٢٤", 9, false).0.len() == 1);
+    digits.close();
+    _ = std::fs::remove_file(format!("{base}\\digits.bin"));
+    _ = std::fs::remove_file(format!("{base}\\تقرير ٢٠٢٤.pdf"));
     let r = t.find("DUNE", 9, false);
     check("folder, then file", r.0.len() == 2 && r.0[0].dir && names(&r) == ["Dune", "Dune logo final.ai"]);
     check("words from the folder count", names(&t.find("dune logo", 9, false)) == ["Dune logo final.ai", "Logo"]);
@@ -305,6 +322,9 @@ fn main() {
     check("a file that is no picture is refused", a.contains("\"type\":\"seen\"") && a.contains("\"ok\":false"));
     let small = pictures::small_png(&png, 4, 4);
     check("a small copy is made", small.len() > 40 && small.starts_with("iVBOR"));
+
+    check("a program that removes others is listed", !apps::only_removes("Revo Uninstaller") && !apps::only_removes("IObit Uninstaller"));
+    check("what only removes a program is not", ["Uninstall Dune", "Dune Uninstall", "uninstaller", "إلغاء تثبيت Dune"].iter().all(|x| apps::only_removes(x)));
 
     // passwords stay out
     let (mut kept_out, mut kept_in) = (true, true);
@@ -382,6 +402,13 @@ fn main() {
         clip::send("5", "Snipt shot", 9);
         check("the page hears that it is a picture", pump(1000).contains(",1]"));
         check("pasting it gives the file and the picture", clip::use_again(it.id) && IsClipboardFormatAvailable(15).is_ok() && IsClipboardFormatAvailable(CF_DIB.0 as u32).is_ok());
+        let small = clip::thumb(it.id);
+        _ = std::fs::write(&shot, blank_png(300, 40));
+        clip::put_files(&[shot.clone()]);
+        clip::OWN.store(0, Relaxed);
+        clip::seen();
+        pump(500);
+        check("the same file with another picture gets a new small one", clips()[0].id == it.id && clip::thumb(it.id).len() > 50 && clip::thumb(it.id) != small);
         _ = std::fs::remove_file(&shot);
         check("the small picture stays when the file is deleted", clip::thumb(it.id).len() > 50);
         clip::send("6", "Snipt shot", 9);

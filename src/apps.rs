@@ -20,6 +20,12 @@ pub fn outdated() -> bool {
     WITH_KEPT.load(Relaxed) != kept_instead()
 }
 
+/// A link that removes a program, and not a program for removing others, such as Revo Uninstaller.
+pub fn only_removes(name: &str) -> bool {
+    let name = name.trim().to_lowercase();
+    name.contains("uninstall") && (name.starts_with("uninstall") || !name.contains("uninstaller")) || name.starts_with("إلغاء تثبيت") || name.starts_with("إزالة تثبيت")
+}
+
 /// Sends the page the list, and remembers it: only these may be started.
 pub fn list() {
     let mut ids = BTreeSet::new();
@@ -39,7 +45,7 @@ pub fn list() {
                 let (Ok(name), Ok(id)) = (item.GetDisplayName(SIGDN_NORMALDISPLAY), item.GetDisplayName(SIGDN_PARENTRELATIVEPARSING)) else { continue };
                 let (name, id) = (owned(name), owned(id));
                 let document = [".txt", ".html", ".htm", ".url", ".chm", ".pdf", ".rtf"].iter().any(|x| id.rfind('.').is_some_and(|dot| id[dot..].eq_ignore_ascii_case(x)));
-                if !document && !(kept && id.eq_ignore_ascii_case("Microsoft.Windows.Explorer")) && !holds_any_case(&name, "uninstall") && !id.starts_with("http") && ids.insert(id.clone()) {
+                if !document && !(kept && id.eq_ignore_ascii_case("Microsoft.Windows.Explorer")) && !only_removes(&name) && !id.starts_with("http") && ids.insert(id.clone()) {
                     js += &format!("{}[{},{}]", if ids.len() > 1 { "," } else { "" }, json(&id), json(&name));
                 }
             }

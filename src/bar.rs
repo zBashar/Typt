@@ -54,7 +54,7 @@ static LOADED: AtomicBool = AtomicBool::new(false);
 static ASKED_AT: AtomicU64 = AtomicU64::new(0); // when the page was asked for, for as long as it is on its way
 static READY_AT: AtomicU64 = AtomicU64::new(0); // when it was there for the first time
 static EARLY: Mutex<Vec<u16>> = Mutex::new(Vec::new()); // letters typed before the page could take them
-static SHOWN: AtomicBool = AtomicBool::new(false);
+pub static SHOWN: AtomicBool = AtomicBool::new(false);
 static DARK: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false); // the page is working on a picture
 static HOT_OK: AtomicBool = AtomicBool::new(false);
@@ -717,6 +717,10 @@ pub fn hide_bar() {
     no_timer(T_FRONT);
     no_timer(T_UNVEIL);
     answered();
+    // the bar was left in the middle of recording a new shortcut: the old one works again
+    if !HOT_WANTED.load(Relaxed) {
+        hot(true);
+    }
     unsafe { _ = ShowWindow(bar(), SW_HIDE) }
     pane(None);
     to_page("{\"type\":\"hid\"}".into());
@@ -1352,7 +1356,11 @@ pub fn message(text: &str) {
 
 fn no_engine(error: HRESULT) {
     unsafe {
-        let text = format!("Typt needs the Microsoft WebView2 engine, which this PC does not have or could not start.\n\nOpen Microsoft's download page?\n\n({})", error.0 as u32);
+        let said = settings::say(
+            "Typt needs the Microsoft WebView2 engine, which this PC does not have or could not start.\n\nOpen Microsoft's download page?",
+            "يحتاج Typt إلى محرك Microsoft WebView2، وهو غير موجود على هذا الكمبيوتر أو تعذّر تشغيله.\n\nهل تريد فتح صفحة التنزيل من Microsoft؟",
+        );
+        let text = format!("{said}\n\n({:#X})", error.0 as u32);
         if MessageBoxW(None, &h(&text), w!("Typt"), MB_YESNO | MB_ICONINFORMATION) == IDYES {
             open_outside("https://developer.microsoft.com/microsoft-edge/webview2/");
         }

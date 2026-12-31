@@ -560,7 +560,8 @@ impl DriveList {
         if words.is_empty() {
             return (Vec::new(), 0);
         }
-        let ascii = words.iter().all(|w| w.is_ascii());
+        // a number may be written with the other digits in a name: 2024 finds ٢٠٢٤ too
+        let ascii = words.iter().all(|w| w.is_ascii() && !w.bytes().any(|b| b.is_ascii_digit()));
         let q = Self::plain(&folded).trim_matches(' ').to_string();
         let all = ((1u32 << words.len()) - 1) as u8;
         let now = (now_ms() / 1000) as u32;

@@ -467,6 +467,10 @@ pub fn seen() -> bool {
             return true;
         }
         let picture_file = one_picture(&c).is_some();
+        // the same file may hold another picture by now: Snipt rewrites a capture that is drawn on
+        if picture_file && is_file(&long(&c.text)) && let Some(id) = history().clips.iter().find(|o| o.kind == 'f' && o.text == c.text).map(|o| o.id) {
+            _ = std::fs::remove_file(thumb_file(id));
+        }
         add(c);
         if picture_file {
             // its small picture is made now, while the file is surely there
