@@ -1,0 +1,18 @@
+# Dragging things about: widgets, the dock's icons, a file into the dock, a window by its title, several docks, hot corners.
+. "$PSScriptRoot\common.ps1"; Fresh
+function Drag($x, $y, $a, $b, $n, $steps = 24) { Point $x $y; [W]::mouse_event(2, 0, 0, 0, $Z); Start-Sleep -Milliseconds 250; foreach ($i in 1..$steps) { [void][W]::SetCursorPos([int]($x + ($a - $x) * $i / $steps), [int]($y + ($b - $y) * $i / $steps)); [W]::mouse_event(1, 1, 0, 0, $Z); Start-Sleep -Milliseconds 25; if ($n -and $i -eq [int]($steps * 0.7)) { Shot "$n-under-way" } }; Start-Sleep -Milliseconds 300; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep -Milliseconds 1200; if ($n) { Shot $n } }
+function Desks { [W]::All() | Where-Object { $_ -match 'DocktDesk' } | ForEach-Object { Note "   $_" } }
+DocktOff; [IO.File]::WriteAllLines("$DF\desk.txt", [string[]]("clock`t300`t200`t2", "todo`t700`t200`t2", "notes`t1100`t200`t2")); [IO.File]::WriteAllLines("$DF\todo.txt", [string[]]('One', 'Two', 'Three', 'Four')); [IO.File]::WriteAllText("$env:USERPROFILE\Desktop\DUNE menu.txt", 'x'); DocktOn; Desks
+Drag 350 215 800 640 'card-moved'; Desks; Drag 870 215 1910 1070 'card-to-the-corner'; Desks; Drag 1180 215 -5 5 'card-to-the-other-corner'; Desks
+Note "desk.txt: $((Get-Content "$DF\desk.txt") -join ' / ' -replace "`t", ' ')"
+Shot 'dock-before'; Drag 878 1040 1000 1040 'icon-moved'; Drag 878 1040 878 500 'icon-pulled-out'; Note "pins: $((Get-Content "$DF\pins.txt" -ErrorAction SilentlyContinue) -join ' / ')"
+Start-Process "$env:ProgramFiles\Kept\Kept.exe" "`"$env:USERPROFILE\Desktop`""; Start-Sleep 4; Shot 'kept-open'; $r = New-Object W+R; [void][W]::GetWindowRect([W]::GetForegroundWindow(), [ref]$r)
+Drag ($r.l + 400) ($r.t + 30) 960 2 'window-to-the-top'; Drag 1200 20 1915 500 'window-to-the-right'; Drag 1500 20 3 500 'window-to-the-left'; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1
+DocktPage 18; Small 'docks-page' 460 240 1000 640 1; $a = @(Parts 'DocktEdit' | Where-Object { $_.Name -eq 'Add another dock' })[0]; if ($a) { Press $a.X $a.Y 2000; Shot 'dock-two'; Note "parts: $((@(Parts 'DocktEdit') | ForEach-Object { "$($_.Kind)/$($_.Name)=$($_.On)" }) -join ' | ')"; $a = @(Parts 'DocktEdit' | Where-Object { $_.Name -eq 'Add another dock' -and $_.W -gt 4 })[0]; if ($a) { Press $a.X $a.Y 2000; Shot 'dock-three' } }
+Say '{ESC}'; Seen; Press 960 26 1500; Shot 'dock-three-notch'; Say '{ESC}'
+DocktOff; Get-ChildItem $DF -Filter '*dock*' | ForEach-Object { Note "$($_.Name): $((Get-Content $_.FullName) -join ' / ')" }; Get-ChildItem $DF -Filter '*dock*' | Remove-Item -Force
+foreach ($c in 'corner_key=0') { Put $c }; Note "settings: $((Get-Content "$DF\settings.txt" | Where-Object { $_ -match 'corner|aside' }) -join ' / ')"; DocktOn
+DocktPage 11; Small 'corners-page' 460 240 1000 640 1; $r = Rect ([W]::FindWindow('DocktEdit', $NUL)); $four = @(Parts 'DocktEdit' | Where-Object { $_.Name -eq 'Nothing' }); foreach ($i in 0..3) { if ($four[$i]) { Press $four[$i].X $four[$i].Y 1200; if ($i -eq 0) { Shot 'corner-choices' }; Note "corner ${i}: $((@(Parts 'DocktMenu') | ForEach-Object { $_.Name }) -join ' | ')"; foreach ($d in 0..$i) { Say '{DOWN}' 150 }; Say '{ENTER}' 900 } }; Shot 'corners-set'; Say '{ESC}'; Start-Process notepad; Start-Sleep 3
+Note "settings: $((Get-Content "$DF\settings.txt" | Where-Object { $_ -match 'corner' }) -join ' / ')"
+$k = 0; foreach ($p in @(0, 0), @(1919, 0), @(0, 1079), @(1919, 1079)) { Point 960 600; Start-Sleep 1; [void][W]::SetCursorPos($p[0], $p[1]); [W]::mouse_event(1, 1, 0, 0, $Z); Start-Sleep -Milliseconds 2200; Shot "corner-$k"; Note "corner $k front $(Front)"; Point 960 600; Say '{ESC}' 900; $k++ }
+Crashes; exit 0
