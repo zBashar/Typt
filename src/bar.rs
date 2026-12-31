@@ -311,7 +311,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":17,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":18,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -1345,6 +1345,7 @@ pub fn message(text: &str) {
                 "sleep" => unsafe { _ = windows::Win32::System::Power::SetSuspendState(0, 0, 0) },
                 "restart" => _ = open("shutdown.exe", "/r /t 0", SW_HIDE),
                 "shutdown" => _ = open("shutdown.exe", "/s /t 0", SW_HIDE),
+                "signout" => _ = open("shutdown.exe", "/l", SW_HIDE),
                 place => {
                     if let Some(address) = place_of(place) {
                         unsafe { _ = AllowSetForegroundWindow(ASFW_ANY) }
@@ -1374,6 +1375,18 @@ pub fn place_of(name: &str) -> Option<&'static str> {
         "power" => "ms-settings:powersleep",
         "storage" => "ms-settings:storagesense",
         "date" => "ms-settings:dateandtime",
+        "downloads" => "shell:Downloads",
+        "documents" => "shell:Personal",
+        "pictures" => "shell:My Pictures",
+        "pc" => "shell:MyComputerFolder",
+        "colours" => "ms-settings:personalization-colors",
+        "nightlight" => "ms-settings:nightlight",
+        "startup" => "ms-settings:startupapps",
+        "defaults" => "ms-settings:defaultapps",
+        "vpn" => "ms-settings:network-vpn",
+        "airplane" => "ms-settings:network-airplanemode",
+        "notifications" => "ms-settings:notifications",
+        "settings" => "ms-settings:",
         _ => return None,
     })
 }
