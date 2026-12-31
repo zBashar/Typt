@@ -15,5 +15,5 @@ Section 'settings'; Go 'Settings|الإعدادات'; Tellall 'settings'; Walk '
 Section 'styles'; Go 'Style|Look|النمط|الشكل|المظهر|الأنماط'; Tellall 'styles'; Walk 'Tab' 30; Say '{ESC}' 900; Note "Escape: $(Front)"; Say '{ESC}'; Say '{ESC}'
 Section 'recent'; With 0x11 0x2C 2000; Go 'Recent|آخر اللقطات'; Tellall 'recent empty'; Say '{ESC}'; Say '{ESC}'
 foreach ($i in 1..2) { With 0x11 0x2C 2000; Go 'Full screen|الشاشة كاملة'; Start-Sleep 3; Say '{ESC}'; Say '{ESC}' }
-With 0x11 0x2C 2000; Go 'Recent|آخر اللقطات'; Tellall 'recent with two'; Walk 'Tab' 10; Say '{ESC}'; Note "Escape: $(Front)"; Say '{ESC}'
+With 0x11 0x2C 2000; Go 'Recent|آخر اللقطات'; Tellall 'recent with two'; Walk 'Tab' 10; Walk 'arrows' 4 '{RIGHT}'; $n = @(Get-ChildItem "$env:USERPROFILE\Pictures\Snipt" -ErrorAction SilentlyContinue).Count; foreach ($i in 1..8) { if ((Now) -match 'Clear|مسح') { break }; Say '{TAB}' 200 }; Note "on $(Now)"; Say '{ENTER}' 1500; Tellall 'after Enter on Clear'; Note "files $n -> $(@(Get-ChildItem "$env:USERPROFILE\Pictures\Snipt" -ErrorAction SilentlyContinue).Count)"; Say '{ESC}'; Note "Escape: $(Front)"; Say '{ESC}'
 exit 0
