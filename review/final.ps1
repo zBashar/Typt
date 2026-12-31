@@ -7,7 +7,7 @@ function Dockt { $z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.c
 function Shut { Get-Process Kept -ErrorAction SilentlyContinue | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 2 }
 function Stop-Kit { Get-Process Dockt, Kept, snipt, Typt -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
 function Settings($f) { Note "$f settings: $((Get-Content "$env:LOCALAPPDATA\$f\settings.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(language|tests|look|language_seen)=' }) -join ' ')" }
-Install 'Kept' 'latest'; Install 'Snipt' 'test'; Install 'Typt' 'test'; Dockt
+Install 'Kept' 'latest'; Install 'Snipt' 'latest'; Install 'Typt' 'latest'; Dockt
 [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 12; Say '{ESC}'; Say '{ESC}'; Shut
 foreach ($a in @('Dockt', 'Dockt.exe'), @('Kept', 'Kept.exe'), @('Snipt', 'snipt.exe'), @('Typt', 'Typt.exe')) { Note "$($a[0]) $((Get-Item "$env:ProgramFiles\$($a[0])\$($a[1])").VersionInfo.ProductVersion) runs: $([bool](Get-Process ($a[1] -replace '\.exe') -ErrorAction SilentlyContinue))" }
 if (-not (Get-Process Dockt -ErrorAction SilentlyContinue)) { Note 'STOP: Dockt does not run'; exit 1 }
