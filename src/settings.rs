@@ -22,13 +22,17 @@ pub struct Settings {
     pub snipt: String,
     /// The style, shared with Dockt, Kept and Snipt. See `style.rs`.
     pub kit: crate::kit::Own,
+    /// "en", "ar", nothing for the language of Windows, or "?": the page has not said yet which one it was in.
+    pub language: String,
+    /// The last choice of a language that was taken over from the other programs. See `tongue.rs`.
+    pub language_seen: u64,
     /// The version that ran last.
     pub ran: String,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new(), kit: crate::kit::Own::default(), ran: String::new() }
+        Settings { modifiers: MOD_SHIFT.0, key: VK_SPACE.0 as u32, auto_update: true, early: false, clipboard: true, find: true, windows: false, snipt: String::new(), kit: crate::kit::Own::default(), language: "?".into(), language_seen: 0, ran: String::new() }
     }
 }
 
@@ -91,15 +95,25 @@ pub fn load() {
         snipt: text(&snipt),
         kit: {
             let mut own = crate::kit::Own::default();
-            for name in ["kit_style", "kit_style_tone", "kit_style_dark", "kit_style_follow", "kit_style_seen", "kit_style_made"] {
+            for name in ["kit_style", "kit_style_tone", "kit_style_colour", "kit_style_dark", "kit_style_follow", "kit_style_seen", "kit_style_made"] {
                 let mut value = [0u16; 1024];
                 unsafe { GetPrivateProfileStringW(w!("bar"), &h(name), w!(""), Some(&mut value), &f) };
                 let value = text(&value);
-                if name != "kit_style" || !value.trim().is_empty() {
+                if !matches!(name, "kit_style" | "kit_style_colour") || !value.trim().is_empty() {
                     own.line(name, &value);
                 }
             }
             own
+        },
+        language: {
+            let mut language = [0u16; 16];
+            unsafe { GetPrivateProfileStringW(w!("bar"), w!("language"), w!("?"), Some(&mut language), &f) };
+            text(&language)
+        },
+        language_seen: {
+            let mut seen = [0u16; 32];
+            unsafe { GetPrivateProfileStringW(w!("bar"), w!("language_seen"), w!("0"), Some(&mut seen), &f) };
+            text(&seen).parse().unwrap_or(0)
         },
         ran: {
             let mut ran = [0u16; 64];
@@ -110,24 +124,52 @@ pub fn load() {
     *NOW.lock().unwrap() = Some(read);
 }
 
+/// Every setting as it stands in the file: its name and its value.
+pub fn lines(s: &Settings) -> Vec<(String, String)> {
+    let switch = |on: bool| if on { "1" } else { "0" }.to_string();
+    let mut all: Vec<(String, String)> = [
+        ("mod", s.modifiers.to_string()),
+        ("key", s.key.to_string()),
+        ("updates", switch(s.auto_update)),
+        ("early", switch(s.early)),
+        ("clipboard", switch(s.clipboard)),
+        ("drives", switch(s.find)),
+        ("windows", switch(s.windows)),
+        ("snipt", s.snipt.clone()),
+        ("language", s.language.clone()),
+        ("language_seen", s.language_seen.to_string()),
+        ("ran", s.ran.clone()),
+    ]
+    .map(|(name, value)| (name.to_string(), value))
+    .into();
+    all.extend(s.kit.lines().lines().filter_map(|l| l.split_once('=')).map(|(name, value)| (name.to_string(), value.to_string())));
+    all
+}
+
 pub fn save() {
-    let (f, s) = (h(&file()), get());
-    let write = |name: &str, value: &str| unsafe { _ = WritePrivateProfileStringW(w!("bar"), &h(name), &h(value), &f) };
-    let switch = |on: bool| if on { "1" } else { "0" };
-    write("mod", &s.modifiers.to_string());
-    write("key", &s.key.to_string());
-    write("updates", switch(s.auto_update));
-    write("early", switch(s.early));
-    write("clipboard", switch(s.clipboard));
-    write("drives", switch(s.find));
-    write("windows", switch(s.windows));
-    write("snipt", &s.snipt);
-    write("ran", &s.ran);
-    for line in s.kit.lines().lines() {
-        if let Some((name, value)) = line.split_once('=') {
-            write(name, value);
-        }
+    if !there(&file()) {
+        // Windows writes the file in the old 8-bit letters unless it starts with this mark: a style may have an Arabic name
+        let start: Vec<u8> = "\u{FEFF}[bar]\r\n".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        _ = write_all(&file(), &start);
     }
+    let f = h(&file());
+    for (name, value) in lines(&get()) {
+        unsafe { _ = WritePrivateProfileStringW(w!("bar"), &h(&name), &h(&value), &f) };
+    }
+}
+
+/// Is it Arabic that Typt speaks?
+pub fn arabic() -> bool {
+    match get().language.as_str() {
+        "ar" => true,
+        "en" => false,
+        _ => unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3FF == 1 },
+    }
+}
+
+/// The same words in both languages: the one that is spoken now.
+pub fn say(english: &'static str, arabic_words: &'static str) -> &'static str {
+    if arabic() { arabic_words } else { english }
 }
 
 /// Back to how a new copy starts. Only the tests need this.

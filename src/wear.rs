@@ -48,7 +48,7 @@ fn small_picture(own: &Own, windows_dark: bool) -> String {
     let (s, t) = (own.style(), kit::tints(own, windows_dark, (0x005FB8, 0x60CDFF), true));
     let under = t.under();
     format!(
-        "[\"#{under:06X}\",\"#{:06X}\",\"#{:06X}\",\"#{:06X}\",{},{},\"{}\",\"#{:06X}\",\"#{:06X}\"]",
+        "[\"#{under:06X}\",\"#{:06X}\",\"#{:06X}\",\"#{:06X}\",{},{},\"{}\",\"#{:06X}\",\"#{:06X}\",\"{}\"]",
         t.accent,
         t.text.over(under),
         t.panel_line.over(under),
@@ -56,8 +56,33 @@ fn small_picture(own: &Own, windows_dark: bool) -> String {
         s.edge,
         shape(s.shape),
         t.sheet,
-        t.accent_edge
+        t.accent_edge,
+        drawn(own, &t)
     )
+}
+
+/// The picture on the tile of a style (`little.rs`), as SVG without a double quote or a backslash in it.
+fn drawn(own: &Own, t: &Tints) -> String {
+    let (wide, high) = (148., 62.);
+    let (all, letters) = crate::little::picture(own, t, wide, high);
+    let mut out = format!("<svg viewBox='0 0 {wide} {high}' aria-hidden='true'>");
+    for (i, p) in all.iter().enumerate() {
+        let fill = if p.from == p.to {
+            css(p.from)
+        } else {
+            // the names are the same in every picture, so they say what they are made of
+            let name = format!("k{i}-{:x}{:x}{:x}{:x}", p.from.rgb, p.to.rgb, (p.from.a * 99.) as u32, (p.to.a * 99.) as u32);
+            out += &format!("<linearGradient id='{name}' x2='1' y2='1'><stop stop-color='{}'/><stop offset='1' stop-color='{}'/></linearGradient>", css(p.from), css(p.to));
+            format!("url(#{name})")
+        };
+        out += &format!("<rect x='{:.1}' y='{:.1}' width='{:.1}' height='{:.1}' rx='{:.1}' fill='{fill}'/>", p.l, p.t, p.r - p.l, p.b - p.t, p.round);
+        if p.thick > 0. && p.line.a > 0. {
+            let half = p.thick / 2.;
+            out += &format!("<rect x='{:.2}' y='{:.2}' width='{:.2}' height='{:.2}' rx='{:.1}' fill='none' stroke='{}' stroke-width='{:.2}'/>", p.l + half, p.t + half, p.r - p.l - p.thick, p.b - p.t - p.thick, (p.round - half).max(0.), css(p.line), p.thick);
+        }
+    }
+    let font = if letters.mono { "Consolas,monospace" } else { "Segoe UI,sans-serif" };
+    out + &format!("<text x='{:.1}' y='{:.1}' font-family='{font}' font-size='{:.1}' font-weight='600' fill='#{:06X}'>Aa</text></svg>", letters.x, letters.y, letters.size, letters.ink)
 }
 
 /// What the page needs to wear the style and to offer the others: one message. `back`: the one an undo returns to, or

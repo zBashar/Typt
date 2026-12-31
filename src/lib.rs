@@ -4,6 +4,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::missing_safety_doc)]
 
 pub mod apps;
+pub mod backup;
 pub mod bar;
 pub mod base;
 pub mod clip;
@@ -13,11 +14,13 @@ pub mod glass;
 pub mod colour;
 pub mod kit;
 pub mod lens;
+pub mod little;
 pub mod pictures;
 pub mod rename;
 pub mod settings;
 pub mod snipt;
 pub mod style;
+pub mod tongue;
 pub mod update;
 pub mod wear;
 pub mod web;

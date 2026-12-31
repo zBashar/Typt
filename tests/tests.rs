@@ -138,6 +138,21 @@ fn main() {
     settings::load();
     let got = settings::get();
     check("settings of the C++ version are kept", got.modifiers == 6 && got.key == 75 && !got.auto_update && got.early && !got.clipboard && !got.find && got.snipt == "D:\\Tools\\Snipt.exe");
+    // a colour, the language, and a backup of it all
+    settings::change(|s| {
+        s.kit.chose("Aero", Some(0x2EC4B6), Some(true), false);
+        s.language = "ar".into();
+    });
+    settings::save();
+    settings::forget();
+    settings::load();
+    let got = settings::get();
+    check("a colour of one's own is kept", got.kit.colour == Some(0x2EC4B6) && got.kit.dark == Some(true) && got.kit.look == "Aero");
+    check("the language is kept", settings::arabic());
+    check("a backup and a reset", backup::reset("{\"kk-see\":1}") && settings::get().kit.look == "Windows" && settings::get().modifiers == MOD_SHIFT.0 && settings::get().find && settings::arabic());
+    let back = backup::newest().and_then(|f| backup::bring(&f));
+    let got = settings::get();
+    check("and back again", back.is_some_and(|b| b.page == "{\"kk-see\":1}") && got.kit.colour == Some(0x2EC4B6) && got.kit.look == "Aero" && got.modifiers == 6 && !got.find);
     _ = std::fs::remove_file(settings::file());
     settings::forget();
     settings::load();
@@ -182,7 +197,7 @@ fn main() {
     check("files answer", pump(3000).starts_with("{\"type\":\"files\",\"seq\":7"));
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":13") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":14") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates

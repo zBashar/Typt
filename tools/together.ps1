@@ -75,7 +75,7 @@ Start-Process "$work\Typt.exe" -ArgumentList 'hidden'
 Start-Process "$work\Kept.exe" "`"$folder`""
 Check 'Typt is ready' (Until 60 { [W]::FindWindow('KashkoolBar', [NullString]::Value) -ne [IntPtr]::Zero })
 # asked for while its page is still loading: Escape closes it all the same
-Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
+Bar; Check 'the shortcut works in the first seconds' (Until 30 { Typt }); Start-Sleep -Milliseconds 700; Shot early; Say '{ESC}'; Check 'Escape closes Typt while its page is still loading' (Until 2 { -not (Typt) })
 # asked for once more meanwhile: it stays, goes on loading, and keeps what is typed until the page can take it
 Bar; Start-Sleep 1; Check 'pressed again while the page is loading, Typt stays open' (Typt); $t = [Diagnostics.Stopwatch]::StartNew(); Say 'dune' 0
 Check 'letters typed while the page is loading arrive' (Until 90 { Tall }); "after $($t.ElapsedMilliseconds) ms"; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })

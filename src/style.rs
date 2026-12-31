@@ -80,6 +80,15 @@ pub fn follow() -> bool {
     true
 }
 
+/// The settings are other ones now, from a backup or as they were in the beginning: looks at the shared style anew, and
+/// there is nothing to go back to.
+pub fn fresh() {
+    WRITTEN.store(0, Relaxed);
+    BEFORE.lock().unwrap().clear();
+    *PULLED.lock().unwrap() = None;
+    follow();
+}
+
 /// A style chosen in Typt itself: its name, or a colour from the wheel (`Some(None)`: the style's own), or light and
 /// dark. `keep`: write it down; not while a colour is still being pulled over the wheel.
 pub fn choose(look: Option<&str>, colour: Option<Option<u32>>, dark: Option<Option<bool>>, keep: bool) {

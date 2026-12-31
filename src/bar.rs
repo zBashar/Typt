@@ -127,7 +127,7 @@ fn no_timer(id: usize) {
 fn navigate() {
     if let Some(web) = web() {
         ASKED_AT.store(ticks().max(1), Relaxed);
-        let address = h(&format!("{}/bar?app", origin()));
+        let address = h(&format!("{}{}/bar?app", origin(), if settings::arabic() { "/ar" } else { "" }));
         unsafe { _ = web.Navigate(PCWSTR(address.as_ptr())) }
     }
 }
@@ -149,6 +149,8 @@ fn typed(unit: u16) {
     drop(early);
     if LOADED.load(Relaxed) {
         send_typed();
+    } else {
+        unsafe { _ = InvalidateRect(Some(bar()), None, true) } // they show already, see `waiting`
     }
 }
 fn send_typed() {
@@ -309,7 +311,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":13,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":14,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -418,6 +420,109 @@ fn wear() {
 fn loading_colour() -> COLORREF {
     let c = crate::style::look().base;
     COLORREF((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF)
+}
+
+/// The name TYPT as the page draws it, 828 wide and 224 high from -18 on: straight lines but for the bow of the P.
+fn letters() -> [Vec<(f32, f32)>; 5] {
+    let bow = |r: f32, up: bool| (0..=16).map(move |i| {
+        let a = std::f32::consts::PI * if up { 16 - i } else { i } as f32 / 16.;
+        (520. + r * a.sin(), 67.5 - r * a.cos())
+    });
+    let mut p = vec![(396., 0.)];
+    p.extend(bow(67.5, false));
+    p.extend([(455., 135.), (455., 188.), (396., 188.)]);
+    let mut hole = vec![(455., 59.), (455., 76.)];
+    hole.extend(bow(8.5, true));
+    [
+        vec![(0., 0.), (165., 0.), (165., 59.), (112., 59.), (112., 188.), (53., 188.), (53., 59.), (0., 59.)],
+        vec![(180., 0.), (248., 0.), (279.5, 58.), (311., 0.), (379., 0.), (309., 118.), (309., 188.), (250., 188.), (250., 118.)],
+        p,
+        hole,
+        vec![(602., 0.), (767., 0.), (767., 59.), (714., 59.), (714., 188.), (655., 188.), (655., 59.), (602., 59.)],
+    ]
+}
+
+/// What the bar shows until its page is there, which takes a while the very first time: its name, and what was typed so
+/// far or that it is starting. In the places where the page will have them.
+fn waiting(dc: HDC) {
+    let look = crate::style::look();
+    let ink = |c: u32| COLORREF((c & 0xFF) << 16 | c & 0xFF00 | c >> 16 & 0xFF);
+    let [top, height, width, ..] = the_box();
+    let arabic = settings::arabic();
+    let (tall, wide) = (px(17.), px(17. * 828. / 224.));
+    let (x, y) = (if arabic { width - px(16.) - wide } else { px(16.) }, top + (height - tall) / 2);
+    unsafe {
+        // drawn four times as large and made smaller, so that its edges are smooth
+        let large = CreateCompatibleDC(Some(dc));
+        let sheet = CreateCompatibleBitmap(dc, wide * 4, tall * 4);
+        let had = SelectObject(large, sheet.into());
+        let ground = CreateSolidBrush(loading_colour());
+        FillRect(large, &RECT { left: 0, top: 0, right: wide * 4, bottom: tall * 4 }, ground);
+        let by = tall as f32 * 4. / 224.;
+        SelectObject(large, GetStockObject(NULL_PEN));
+        let text = look.text.over(look.base);
+        for (i, shape) in letters().iter().enumerate() {
+            let points: Vec<POINT> = shape.iter().map(|(x, y)| POINT { x: (x * by) as i32, y: ((y + 18.) * by) as i32 }).collect();
+            let brush = CreateSolidBrush(if i == 3 { loading_colour() } else { ink(text) });
+            let old = SelectObject(large, brush.into());
+            _ = Polygon(large, &points);
+            SelectObject(large, old);
+            _ = DeleteObject(brush.into());
+        }
+        let green = CreateSolidBrush(ink(if look.dark { 0x58D10E } else { 0x43A80B }));
+        FillRect(large, &RECT { left: (802. * by) as i32, top: 0, right: wide * 4, bottom: tall * 4 }, green);
+        SetStretchBltMode(dc, HALFTONE);
+        _ = StretchBlt(dc, x, y, wide, tall, Some(large), 0, 0, wide * 4, tall * 4, SRCCOPY);
+        SelectObject(large, had);
+        _ = DeleteObject(green.into());
+        _ = DeleteObject(ground.into());
+        _ = DeleteObject(sheet.into());
+        _ = DeleteDC(large);
+
+        let typed = String::from_utf16_lossy(&EARLY.lock().unwrap());
+        let (words, colour) = if typed.is_empty() { (settings::say("Starting\u{2026}", "جارٍ البدء\u{2026}").to_string(), look.dim) } else { (typed, look.text) };
+        let font = CreateFontW(-px(20.), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, 0, w!("Segoe UI"));
+        let old = SelectObject(dc, font.into());
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, ink(colour.over(look.base)));
+        let gap = px(16.);
+        let mut at = if arabic { RECT { left: gap, top, right: x - gap, bottom: top + height } } else { RECT { left: x + wide + gap, top, right: width - gap, bottom: top + height } };
+        let side = if arabic { DT_RIGHT | DT_RTLREADING } else { DT_LEFT };
+        DrawTextW(dc, &mut words.encode_utf16().collect::<Vec<_>>(), &mut at, side | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+        SelectObject(dc, old);
+        _ = DeleteObject(font.into());
+    }
+}
+
+/// Another language was chosen in Dockt, Kept or Snipt: Typt speaks it too. The page starts anew in it.
+fn hear() {
+    let s = settings::get();
+    let mut seen = s.language_seen;
+    let Some(language) = crate::tongue::news(&mut seen) else { return };
+    settings::change(|s| (s.language, s.language_seen) = (language.into(), seen));
+    settings::save();
+    if READY.load(Relaxed) {
+        send_language();
+    }
+}
+fn send_language() {
+    to_page(format!("{{\"type\":\"lang\",\"lang\":\"{}\"}}", if settings::arabic() { "ar" } else { "en" }));
+}
+
+/// Other settings are in the file now: everything that goes by them looks again.
+fn renewed(early: bool) {
+    crate::style::fresh();
+    hot(true);
+    let s = settings::get();
+    windows_keys(s.windows);
+    take_keys();
+    drives::switch(s.find, settings::folder());
+    wear();
+    if s.early != early {
+        TEST_DOWN.store(false, Relaxed);
+        update::tell_installer(s.early);
+    }
+    send_state();
 }
 
 /// Nothing behind the page: what it leaves empty shows the desktop.
@@ -537,6 +642,10 @@ fn fit() {
         let mut r = RECT::default();
         unsafe {
             _ = GetClientRect(bar(), &mut r);
+            // Until its page is there the engine covers the bar with an empty sheet. It waits below the edge, in its full size.
+            if !LOADED.load(Relaxed) {
+                (r.top, r.bottom) = (r.bottom, r.bottom * 2);
+            }
             _ = c.SetBounds(r);
         }
     }
@@ -638,6 +747,7 @@ pub fn show_bar(view: &str) {
     if KIT.load(Relaxed) && (crate::style::follow() || crate::style::look().dark != DARK.load(Relaxed)) {
         wear();
     }
+    hear();
     unsafe {
         let front = GetForegroundWindow();
         if !front.is_invalid() && front != bar() {
@@ -862,6 +972,18 @@ pub fn message(text: &str) {
             READY.store(true, Relaxed);
             LOADED.store(true, Relaxed);
             _ = READY_AT.compare_exchange(0, ticks().max(1), Relaxed, Relaxed);
+            fit();
+            // a page that knows of the shared language says which one it is in, and which one was chosen in it before
+            if parts.len() > 1 {
+                if settings::get().language == "?" {
+                    settings::change(|s| s.language = if ["en", "ar"].contains(&arg(2).as_str()) { arg(2) } else { String::new() });
+                    settings::save();
+                }
+                hear();
+                if (arg(1) == "ar") != settings::arabic() {
+                    send_language();
+                }
+            }
             send_state();
             if shown() {
                 focus_page();
@@ -982,6 +1104,39 @@ pub fn message(text: &str) {
         }
         // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
         // the styles of the kit. Alone: the page asks what to wear. With a name: that style was chosen here.
+        "lang" => {
+            let mut seen = settings::get().language_seen;
+            let language = if arg(1) == "ar" { "ar" } else { "en" };
+            crate::tongue::chose(language, "Typt", &mut seen);
+            settings::change(|s| (s.language, s.language_seen) = (language.into(), seen));
+            settings::save();
+        }
+        // the settings in a file of their own, back from there, or as they were in the beginning
+        "backup" => {
+            let early = settings::get().early;
+            let said = match arg(1).as_str() {
+                "save" if crate::backup::save(&arg(2)) => "saved",
+                "bring" => match crate::backup::newest() {
+                    None => "none",
+                    Some(from) => match crate::backup::bring(&from) {
+                        None => "failed",
+                        Some(kept) => {
+                            renewed(early);
+                            FILE_WORK.add(files::send_kept, false);
+                            to_page(format!("{{\"type\":\"prefs\",\"set\":{}}}", json(&kept.page)));
+                            "back"
+                        }
+                    },
+                },
+                "reset" if crate::backup::reset(&arg(2)) => {
+                    renewed(early);
+                    to_page("{\"type\":\"prefs\",\"set\":\"{}\"}".into());
+                    "reset"
+                }
+                _ => "failed",
+            };
+            to_page(format!("{{\"type\":\"backup\",\"said\":\"{said}\"}}"));
+        }
         "undo" => {
             crate::style::undo();
             wear();
@@ -1245,6 +1400,7 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
                 return;
             }
             LOADED.store(false, Relaxed);
+            fit();
             // no test page: use the real one
             if settings::get().early && !TEST_DOWN.swap(true, Relaxed) {
                 return navigate();
@@ -1254,12 +1410,13 @@ fn make_bar_view(environment: &ICoreWebView2Environment) {
             timer(T_RETRY, if soon { 1500 } else { 15000 });
             if shown() {
                 hide_bar();
-                tray(NIM_MODIFY, Some("No connection. Typt needs the internet the first time it opens."));
+                tray(NIM_MODIFY, Some(settings::say("No connection. Typt needs the internet the first time it opens.", "لا يوجد اتصال. يحتاج Typt إلى الإنترنت عند فتحه أول مرة.")));
             }
         });
         _ = web.add_NavigationCompleted(handler.as_raw(), &mut token);
         let handler = OnFailed::new(|_, _| {
             LOADED.store(false, Relaxed);
+            fit();
             ASKED_AT.store(0, Relaxed);
             timer(T_RETRY, 1000);
         });
@@ -1382,6 +1539,9 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
                     FillRect(dc, &r, brush);
                     _ = DeleteObject(brush.into());
                 }
+                if !LOADED.load(Relaxed) {
+                    waiting(dc);
+                }
                 return LRESULT(1);
             }
             WM_TIMER => {
@@ -1393,9 +1553,9 @@ unsafe extern "system" fn bar_proc(window: HWND, message: u32, w: WPARAM, l: LPA
                 WM_RBUTTONUP => {
                     let menu = CreatePopupMenu().unwrap_or_default();
                     _ = AppendMenuW(menu, MF_STRING, M_OPEN, w!("Typt"));
-                    _ = AppendMenuW(menu, MF_STRING, M_SETTINGS, w!("Settings"));
+                    _ = AppendMenuW(menu, MF_STRING, M_SETTINGS, &h(settings::say("Settings", "الإعدادات")));
                     _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-                    _ = AppendMenuW(menu, MF_STRING, M_QUIT, w!("Quit"));
+                    _ = AppendMenuW(menu, MF_STRING, M_QUIT, &h(settings::say("Quit Typt", "إنهاء Typt")));
                     _ = SetMenuDefaultItem(menu, M_OPEN as u32, 0);
                     let mut p = POINT::default();
                     _ = GetCursorPos(&mut p);
@@ -1640,7 +1800,7 @@ pub fn run() {
         }
         take_keys();
         if !hot(true) {
-            tray(NIM_MODIFY, Some("Another program is using this shortcut. Close it, or pick another one in Settings."));
+            tray(NIM_MODIFY, Some(settings::say("Another program is using this shortcut. Close it, or pick another one in Settings.", "يستخدم برنامج آخر هذا الاختصار. أغلقه، أو اختر غيره من الإعدادات.")));
         }
         BEGUN.store(ticks(), Relaxed);
         start_engine();

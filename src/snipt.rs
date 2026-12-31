@@ -27,14 +27,24 @@ pub fn find() -> String {
     if !last.is_empty() && is_file(&last) {
         return last;
     }
-    let link = format!("{}\\Microsoft\\Windows\\Start Menu\\Programs\\Snipt.lnk", env("APPDATA"));
-    if !is_file(&link) {
+    // where its installer puts it
+    let installed = format!("{}\\Snipt\\snipt.exe", env("ProgramFiles"));
+    if is_file(&installed) {
+        return installed;
+    }
+    // a copy without the installer: through its shortcut, the person's own or the one for the whole PC
+    ["APPDATA", "ProgramData"].iter().map(|place| behind(&format!("{}\\Microsoft\\Windows\\Start Menu\\Programs\\Snipt.lnk", env(place)))).find(|target| !target.is_empty()).unwrap_or_default()
+}
+
+/// The program a shortcut leads to, if both are there.
+fn behind(link: &str) -> String {
+    if !is_file(link) {
         return String::new();
     }
     let target = unsafe {
         (|| -> Result<String> {
             let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
-            shortcut.cast::<IPersistFile>()?.Load(&h(&link), STGM_READ)?;
+            shortcut.cast::<IPersistFile>()?.Load(&h(link), STGM_READ)?;
             let mut target = [0u16; 2048];
             shortcut.GetPath(&mut target, std::ptr::null_mut(), 0)?;
             Ok(text(&target))
