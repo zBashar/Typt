@@ -38,8 +38,8 @@ function Say($t, $wait = 700) { [Windows.Forms.SendKeys]::SendWait($t); Start-Sl
 function Front { $h = [W]::GetForegroundWindow(); $p = 0; [void][W]::GetWindowThreadProcessId($h, [ref]$p); "$((Get-Process -Id $p -ErrorAction SilentlyContinue).ProcessName) [$([W]::Class($h))] '$([W]::Text($h))'" }
 function Until($s, $t) { for ($i = 0; $i -lt $s * 10; $i++) { if (& $t) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
 function Move($x, $y) { [void][W]::SetCursorPos($x, $y); [W]::mouse_event(1, 1, 0, 0, $Z); Start-Sleep -Milliseconds 150 }
-function Press($x, $y, $wait = 900) { Move $x $y; [W]::mouse_event(2, 0, 0, 0, $Z); Start-Sleep -Milliseconds 60; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait }
-function Right($x, $y, $wait = 900) { Move $x $y; [W]::mouse_event(8, 0, 0, 0, $Z); Start-Sleep -Milliseconds 60; [W]::mouse_event(16, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait }
+function Press($x, $y, $wait = 900) { Point $x $y; [W]::mouse_event(2, 0, 0, 0, $Z); Start-Sleep -Milliseconds 60; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait }
+function Right($x, $y, $wait = 900) { Point $x $y; [W]::mouse_event(8, 0, 0, 0, $Z); Start-Sleep -Milliseconds 60; [W]::mouse_event(16, 0, 0, 0, $Z); Start-Sleep -Milliseconds $wait }
 function Note($t) { Write-Host "NOTE  $t" }
 function Section($t) { Write-Host "=== $t" }
 function Install($name, $tag) {
@@ -52,10 +52,10 @@ Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyConti
 $look = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'; New-Item $look -Force -ErrorAction SilentlyContinue | Out-Null; Set-ItemProperty $look EnableTransparency 1 -Type DWord
 $r = [IntPtr]::Zero; [void][W]::SendMessageTimeout([IntPtr]0xffff, 0x1A, $Z, 'ImmersiveColorSet', 2, 2000, [ref]$r)
 (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-function InstallAll { foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Dockt') { 'test' } else { 'latest' }); Start-Sleep 3 }; [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 10; Say '{ESC}'; Say '{ESC}'; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1 }
+function InstallAll { Get-Process SystemProperties* -ErrorAction SilentlyContinue | Stop-Process -Force; foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Dockt') { 'test' } else { 'latest' }); Start-Sleep 3 }; [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 10; Say '{ESC}'; Say '{ESC}'; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1 }
 function Folder($path) { Start-Process "$env:ProgramFiles\Kept\Kept.exe" "`"$path`""; [void](Until 8 { (Front) -match 'KeptWindow' }); Start-Sleep 2 }
 function KeptPage($n) { $r = New-Object W+R; [void][W]::GetWindowRect([W]::GetForegroundWindow(), [ref]$r); $x = @(377, 321, 255, 186, 125)[$n]; Press ($r.r - $x) ($r.t + 112) 900 }
-function Wheel($x, $y, $by) { Move $x $y; foreach ($k in 1..[math]::Abs($by)) { [W]::mouse_event(0x0800, 0, 0, 120 * [math]::Sign($by), $Z); Start-Sleep -Milliseconds 40 }; Start-Sleep -Milliseconds 700 }
+function Wheel($x, $y, $by) { Point $x $y; foreach ($k in 1..[math]::Abs($by)) { [W]::mouse_event(0x0800, 0, 0, 120 * [math]::Sign($by), $Z); Start-Sleep -Milliseconds 40 }; Start-Sleep -Milliseconds 700 }
 function DocktPage($n) { [void][W]::PostMessage([W]::FindWindow('DocktEdit', $NUL), 0x803C, [IntPtr]$n, $Z); Start-Sleep -Milliseconds 1500 }
 function Tell($line) { $env:X = 1; "$line" | Out-File "$env:LOCALAPPDATA\Kashkool Kit\style.txt" -Encoding ascii; Start-Sleep 3 }
 function Seen { [W]::All() | Where-Object { $_ -match '^(Dockt|Kept|snipt|Typt|explorer) ' -and $_ -notmatch 'EdgeUi' } | ForEach-Object { Note "  $_" } }

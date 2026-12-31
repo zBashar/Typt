@@ -1,35 +1,26 @@
-. "$PSScriptRoot\common.ps1"; InstallAll
+. "$PSScriptRoot\common.ps1"; InstallAll; Get-Process SystemProperties* -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 $docs = [Environment]::GetFolderPath('MyDocuments'); mkdir "$docs\Dune\Logo" -Force | Out-Null; 'notes' | Out-File "$docs\Dune\Dune menu.txt"
-Section 'the dock: File Explorer beside Kept'
-Shot 'dock-before'; [W]::All() | Where-Object { $_ -match 'DocktDock' } | ForEach-Object { Note $_ }
-$r = New-Object W+R; [void][W]::GetWindowRect([W]::FindWindow('DocktDock', $NUL), [ref]$r)
-Press 994 1039 3000; Note "File Explorer pressed on the dock -> $(Front)"; Seen; Shot 'dock-explorer-pressed'
-Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 1
-Section 'Dockt search: what it offers for each of the kit'
-foreach ($w in 'snipt', 'typt', 'kept', 'dockt', 'file explorer', 'dune', 'screenshot') { With @() 0x5B 1500; Say $w 2200; Shot "find-$($w -replace ' ')"; Say '{ESC}' 300; Say '{ESC}' 900 }
-With @() 0x5B 1500; Say 'dune' 2200; Say '{ENTER}' 3500; Note "Enter on dune in Dockt -> $(Front)"; Shot 'find-dune-open'
-Section 'Explorer asked for a folder and a file in it'
-Start-Process explorer.exe "`"$docs\Dune`""; Start-Sleep 3; Note "explorer <folder> -> $(Front)"
-Start-Process explorer.exe "/select,`"$docs\Dune\Dune menu.txt`""; Start-Sleep 4; Note "explorer /select -> $(Front)"; Shot 'select'
-Section 'Typt opens a folder'
-With 0x10 0x20 1500; Say 'dune' 3000; Shot 'typt-dune'; Say '{ENTER}' 3500; Note "Enter on dune in Typt -> $(Front)"; Shot 'typt-dune-open'; Say '{ESC}'
-Section 'Snipt: a capture, its note, its folder, its history'
-With @() 0x2C 1800; Move 500 400; [W]::mouse_event(2, 0, 0, 0, $Z); foreach ($k in 1..10) { Move (500 + 40 * $k) (400 + 25 * $k) }; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep 2; Shot 'snipt-note'; Seen
-Start-Process "$env:ProgramFiles\Snipt\snipt.exe" 'recent'; Start-Sleep 3; Shot 'snipt-recent'; Note "recent -> $(Front)"; Seen; Say '{ESC}'
-Start-Process "$env:ProgramFiles\Snipt\snipt.exe" 'folder'; Start-Sleep 4; Shot 'snipt-folder'; Note "Snipt folder -> $(Front)"
+function Shut { Get-Process Kept -ErrorAction SilentlyContinue | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 2 }
+Shot 'dock-before'
+Section 'the dock'
+Press 994 1039 3500; Note "File Explorer on the dock -> $(Front)"; Shot 'dock-explorer'; Shut
+Press 1048 1039 3500; Note "Downloads on the dock -> $(Front)"; Shot 'dock-downloads'; Say '{ESC}'; Shut
+Press 1104 1039 3500; Note "Recycle Bin on the dock -> $(Front)"; Shot 'dock-bin'; Say '{ESC}'; Shut
+Section 'File Explorer among the pinned of the search'
+With @() 0x5B 1500; Press 1125 285 3500; Note "pinned File Explorer -> $(Front)"; Shot 'pinned-explorer'; Shut
+With @() 0x5B 1500; Press 830 475 3500; Note "Documents in the search -> $(Front)"; Shut
+Section 'Typt'
+With 0x10 0x20 1500; Say 'file explorer' 2500; Shot 'typt-explorer'; Say '{ESC}'; Say '{ESC}'
+With 0x10 0x20 1500; Say 'dune' 3000; Shot 'typt-dune'; Say '{ENTER}' 3500; Note "Enter on dune -> $(Front)"
+Section "Snipt over Kept: a drag, the note, a file taken into Kept"
+With @() 0x2C 1800; Point 500 400; Start-Sleep -Milliseconds 300; [W]::mouse_event(2, 0, 0, 0, $Z); foreach ($k in 1..10) { Point (500 + 40 * $k) (400 + 25 * $k) }; Shot 'snipt-drag'; [W]::mouse_event(4, 0, 0, 0, $Z); Start-Sleep 2; Shot 'snipt-note'; Seen
+Get-ChildItem "$([Environment]::GetFolderPath('MyPictures'))\Snipt" -ErrorAction SilentlyContinue | ForEach-Object { Note "saved $($_.Name)" }
 Section "Kept's buttons for the tools"
-Folder $docs; Shot 'kept-bar'
-Section 'Screenshots of a program with its own dark mode and Win key while Typt is open'
-With 0x10 0x20 1200; With @() 0x5B 1800; Shot 'typt-then-win'; Note "Typt open, then Win -> $(Front)"; Seen; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
-With @() 0x5B 1500; With 0x10 0x20 1500; Shot 'win-then-typt'; Note "Dockt search open, then Typt -> $(Front)"; Seen; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
-With @() 0x5B 1500; With @() 0x2C 1800; Shot 'win-then-prtsc'; Note "Dockt search open, then PrtSc -> $(Front)"; Say '{ESC}'; Say '{ESC}'
-DocktPage 1; Note "Dockt's settings open"; With 0x10 0x20 1500; Shot 'settings-then-typt'; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
-Section 'taken off, one at a time'
-foreach ($n in 'Kept', 'Snipt', 'Typt', 'Dockt') {
-  $p = Start-Process "$env:ProgramFiles\$n\Uninstall.exe" '/quiet' -PassThru; [void]$p.WaitForExit(60000); Start-Sleep 5
-  Note "$n removed ($($p.ExitCode)); left: folder $(Test-Path "$env:ProgramFiles\$n"), running $([bool](Get-Process $n -ErrorAction SilentlyContinue)), run values: $(((Get-Item HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).Property) -join ','), tasks: $((Get-ScheduledTask | Where-Object TaskName -match "^$n ").TaskName -join ','), shortcuts: $((Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "$n.lnk").FullName -join ',')"
-  Shot "without-$n"
-  if ($n -eq 'Kept') { Start-Process explorer.exe "`"$docs\Dune`""; Start-Sleep 3; Note "folder without Kept -> $(Front)"; With 0x5B 0x45 3000; Note "Win+E without Kept -> $(Front)"; Press 968 1039 2500; Note "dock's File Explorer without Kept -> $(Front)"; Shot 'folder-without-kept' }
-  if ($n -eq 'Snipt') { With @(0x5B, 0x10) 0x53 2500; Note "Win+Shift+S without Snipt -> $(Front)"; Say '{ESC}' }
-}
+Folder "$docs\Dune"; $r = New-Object W+R; [void][W]::GetWindowRect([W]::GetForegroundWindow(), [ref]$r); Press ($r.l + 580) ($r.t + 113) 1500; Shot 'kept-snipt-menu'; Say '{ESC}'; Press ($r.l + 690) ($r.t + 113) 1500; Shot 'kept-typt-menu'; Say '{ESC}'; Shut
+Section 'right click on the dock'
+Right 994 1039 1500; Shot 'dock-menu-explorer'; Say '{ESC}'; Right 912 1039 1500; Shot 'dock-menu-app'; Say '{ESC}'
+Section 'Snipt taken off'
+$p = Start-Process "$env:ProgramFiles\Snipt\Uninstall.exe" '/quiet' -PassThru; [void]$p.WaitForExit(60000); Start-Sleep 4
+$link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Snipt.lnk"; Note "its own shortcut is still there: $(Test-Path $link)"; if (Test-Path $link) { Note "it points to $((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath), which exists: $(Test-Path "$env:ProgramFiles\Snipt\snipt.exe")" }
+With @() 0x5B 1500; Say 'snipt' 2500; Shot 'find-snipt-after'; Say '{ESC}'; Say '{ESC}'
 exit 0
