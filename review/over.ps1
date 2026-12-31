@@ -11,4 +11,7 @@ foreach ($s in 'Clear', 'Liquid Glass', 'Aero', 'Frosted') {
   With 0x10 0x20 1500; Paste 'dune' 2500; Shot "$k-3typt"; Say '{ESC}'; Say '{ESC}'
   With @() 0x5B 1500; Paste 'documents' 2000; Shot "$k-4search"; Say '{ESC}'; Say '{ESC}'; Point 960 12; Start-Sleep 1; Press 960 12 1800; Shot "$k-5notch"; Say '{ESC}'; Point 300 700; Start-Sleep 1
 }
+$n += 10; Tell "look=Clear`r`ndark=$d`r`nby=Kept`r`nstamp=$n"; Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
+Point 960 12; Start-Sleep 1; Press 960 12 1800; Shot 'Desk-notch'; Say '{ESC}'; Point 300 700; Start-Sleep 1; With @() 0x5B 1500; Paste 'documents' 2000; Shot 'Desk-search'; Say '{ESC}'; Say '{ESC}'
+With 0x10 0x20 1500; Paste 'dune' 2500; Shot 'Desk-typt'; Say '{ESC}'; Say '{ESC}'; Folder $p; Start-Sleep 1; Say '{ESC}'; Shot 'Desk-kept'
 exit 0
