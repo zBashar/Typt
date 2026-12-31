@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [days, daysar]
+        part: [opens]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
