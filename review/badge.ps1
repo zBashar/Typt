@@ -1,0 +1,6 @@
+param($g = 'en')
+. "$PSScriptRoot\common.ps1"; foreach ($n in 'Kept', 'Typt') { Install $n 'latest' }; [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 14; Get-Process SystemProperties* -ErrorAction SilentlyContinue | Stop-Process -Force; Say '{ESC}'; Say '{ESC}'; if ($g -ne 'en') { Speak $g }
+$d = "$([Environment]::GetFolderPath('MyDocuments'))\Dune"; mkdir $d -Force | Out-Null; 'x' | Out-File "$d\Dune menu with a very long name that goes on and on until nobody can read the end of it.txt"; Folder $d
+$i = 0; foreach ($s in 'Windows', 'Clear', 'Linux', 'Kashkool', 'Liquid Glass') { $i += 10; $n = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 60 + $i; Tell "look=$s`r`ndark=0`r`nby=Kept`r`nstamp=$n"; foreach ($q in 'dune', 'dune menu', '5/2') { With 0x10 0x20 1500; Paste $q 2500; Shot "$g-$($s -replace ' ')-$($q -replace '\W')"; Say '{ESC}'; Say '{ESC}' } }
+With 0x10 0x20 1500; Paste 'dune menu' 2500; With 0x11 0x4B 1500; Shot "$g-actions"; Say '{TAB}' 400; Shot "$g-actions-tab"; Say '{ESC}'; Say '{ESC}'; Say '{ESC}'
+Start-Process "$env:ProgramFiles\Typt\Typt.exe" 'settings'; Start-Sleep 5; Shot "$g-settings"; Say '{TAB}{TAB}{TAB}' 400; Shot "$g-settings-tab3"; Say '+{TAB}' 400; Shot "$g-settings-back"; for ($k = 0; $k -lt 30; $k++) { Say '{TAB}' 60 }; Start-Sleep 1; Shot "$g-settings-end"; Say '{ESC}'; Say '{ESC}'; exit 0
