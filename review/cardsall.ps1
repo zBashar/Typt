@@ -1,7 +1,7 @@
 # All fourteen desktop widgets, three sizes, filled in, and each pressed once.
 param($g = 'en')
 . "$PSScriptRoot\common.ps1"; Fresh; if ($g -ne 'en') { Speak $g }
-$sets = @(@('clock', 'calendar', 'weather', 'song', 'pc', 'todo', 'timer', 'stopwatch', 'world', 'notes', 'prayer', 'sky', 'cells', 'photo'))[0]
+$sets = @('clock', 'calendar', 'weather', 'song', 'pc', 'todo', 'timer', 'stopwatch', 'world', 'notes', 'prayer', 'sky', 'cells', 'photo')
 $todo = 'Send the DUNE menu', 'Print 200 cups for the opening on Thursday evening, and ask about the lids too', 'اتصل بالمطبعة قبل الظهر', 'Pay the photographer', 'Order beans', 'Paint the door', 'Clean the machine', 'Write the sign'
 foreach ($s in '0.64', '0.8', '1') {
   DocktOff; Put 'town=Riyadh', 'near=weather,battery'; [IO.File]::WriteAllLines("$DF\todo.txt", [string[]]$todo); $x = 200; $y = 70; $i = 0
