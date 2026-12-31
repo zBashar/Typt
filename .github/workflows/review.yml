@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [cards]
+        part: [tourdockt, tourdocktar, tourkept, tourkeptar, tourtypt, tourtyptar]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
