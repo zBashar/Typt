@@ -67,7 +67,7 @@ $h = Handle; Note "handle at $h"; Shot 'handle'
 Pull 'handle-wide' $h[0] $h[1] (Wave $h[0] 400 4) (,$h[1] * 201) 10
 $h = Handle; Pull 'handle-narrow' $h[0] $h[1] (Wave $h[0] 90 10) (,$h[1] * 201) 10
 $r = Box $browser; $x = $(if ($r.l -lt 500) { $r.r - 4 } else { $r.l + 4 }); Pull 'edge-wide' $x 760 (Wave $x 400 4) (,760 * 201) 10
-$r = Box $browser; $sx = $r.l + ($r.r - $r.l) * 0.6; $sy = $r.t + 16; $dx = 0..200 | ForEach-Object { $k = $_ / 200; $m = [math]::Min(1, [math]::Min($k, 1 - $k) * 3); $sx + (1400 - $sx) * $m }; $dy = 0..200 | ForEach-Object { $k = $_ / 200; $m = [math]::Min(1, [math]::Min($k, 1 - $k) * 3); $sy + 200 * $m }
+$r = Box $browser; $sx = $r.l + ($r.r - $r.l) * 0.6; $sy = $r.t + 16; $dx = 0..200 | ForEach-Object { $k = $_ / 200; $m = [math]::Min(1.0, [math]::Min($k, 1 - $k) * 3); $sx + (1400 - $sx) * $m }; $dy = 0..200 | ForEach-Object { $k = $_ / 200; $m = [math]::Min(1.0, [math]::Min($k, 1 - $k) * 3); $sy + 200 * $m }
 Pull 'carry' $sx $sy $dx $dy 6
 Section 'Short look at the rest'; With 0x5B 0x45 3000; Note "Win+E -> $(Front)"; With 0x5B 0x53 1500; Note "Win+S -> $(Front)"; Say '{ESC}'; With 0x10 0x20 1500; Note "Shift+Space -> $(Front)"; Say '{ESC}'; Note "crash files: $((Get-ChildItem "$env:LOCALAPPDATA\Dockt" -Filter *crash* -ErrorAction SilentlyContinue).Count)"; Shot 'end'
 exit 0

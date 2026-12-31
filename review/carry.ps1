@@ -50,7 +50,7 @@ public static class P {
 Add-Type -Namespace U -Name S -MemberDefinition '[DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a,uint b,string c,uint d);'
 [void][U.S]::SystemParametersInfo(0x25, 1, $NUL, 3)
 $b = New-Object Drawing.Bitmap 1920, 1080; $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::FromArgb(255, 0, 255)); $b.Save("$env:TEMP\plain.bmp", [Drawing.Imaging.ImageFormat]::Bmp); [void][U.S]::SystemParametersInfo(20, 0, "$env:TEMP\plain.bmp", 3)
-foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'latest' } else { 'test' }) }
+foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'latest' } else { 'latest' }) }
 $z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000)
 [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 12; Say '{ESC}'; Say '{ESC}'; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }
 if (-not (Get-Process Dockt -ErrorAction SilentlyContinue)) { Note 'STOP: Dockt does not run'; exit 1 }
@@ -68,11 +68,11 @@ function Pull($name, $x, $y, $xs, $ys, $seconds) { Section $name; $half = Start-
   [P]::Film("$env:TEMP\film.jpg"); Write-Host "PIC $name-film $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\film.jpg")))"; Shot "$name-after"; $r = Box $browser; Note "browser afterwards $($r.l),$($r.t) $($r.r-$r.l)x$($r.b-$r.t)" }
 $kept = [W]::GetForegroundWindow()
 function Lift($name, $h, $step, $back) { Section $name; [void][W]::SetForegroundWindow($h); Start-Sleep 1; $r = Box $h; $sx = $r.l + ($r.r - $r.l) * 0.6; $sy = $r.t + 16; $to = $(if ($r.l -lt 500) { 1400 } else { 500 })
-  $k = 0..200 | ForEach-Object { $q = $_ / 200; [math]::Min(1, [math]::Min($q, 1 - $q) * 3) }; [P]::Step = $step
+  $k = 0..200 | ForEach-Object { $q = $_ / 200; [math]::Min(1.0, [math]::Min($q, 1 - $q) * 3) }; [P]::Step = $step
   [P]::Go($h, 0, [double[]]($k | ForEach-Object { $sx + ($to - $sx) * $_ }), [double[]]($k | ForEach-Object { $sy + 200 * $_ }), 6, 620)
   Note "$name -> $([P]::Carry([int]($sx - $r.l)))"; Note "$name -> $([P]::Judge(99999))"; [P]::Film("$env:TEMP\film.jpg"); Write-Host "PIC $name $([Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:TEMP\film.jpg")))"; Start-Sleep 1 }
 foreach ($with in 'dockt', 'alone') {
   if ($with -eq 'alone') { Get-Process Dockt | Stop-Process -Force; Start-Sleep 4; Note "Dockt runs: $([bool](Get-Process Dockt -ErrorAction SilentlyContinue))" }
-  Lift "$with-browser-8" $browser 8; Lift "$with-browser-30" $browser 30; Lift "$with-kept-8" $kept 8; Lift "$with-kept-30" $kept 30
+  Lift "$with-browser" $browser 16; Lift "$with-kept" $kept 16
 }
 exit 0

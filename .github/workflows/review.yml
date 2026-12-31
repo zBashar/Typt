@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['18328499246']
+        part: [carry, small]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -19,5 +19,5 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCKT: ${{ matrix.part }}
-        run: ./review/carry.ps1
+          DOCKT: '18328499246'
+        run: ./review/${{ matrix.part }}.ps1
