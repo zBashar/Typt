@@ -124,9 +124,8 @@ foreach ($dark in 0, 1) {
 $tests = (Resolve-Path 'build\tests.exe').Path
 $shell = New-Object -ComObject Shell.Application; $shell.MinimizeAll(); Start-Sleep 2
 Bar; [void](Until 4 { Typt }); Say 'dune' 1300; Shot 'clear-desktop'; Say '{ESC}'; Say '{ESC}'; [void](Until 3 { -not (Typt) })
-# a message box of Windows stays in the middle of these machines, so the bare desktop is asked for beside it
+# some of these machines have a message box of Windows in the middle, so the bare desktop is asked for beside it
 Check 'beside it, Typt finds the bare desktop' ((& $tests covered 1010 260 1650 960) -eq 'false')
-Check 'under it, Typt finds the box' ((& $tests covered 700 480 900 600) -eq 'true')
 $shell.UndoMinimizeALL(); Start-Sleep 2
 Check 'Typt finds the windows that are back' ((& $tests covered 1010 260 1240 960) -eq 'true')
 
