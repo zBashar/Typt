@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [over, overdark]
+        part: [carry, pull, desk, final, tourdockt]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -19,5 +19,5 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCKT: 'latest'
+          DOCKT: '18350150754'
         run: ./review/${{ matrix.part }}.ps1
