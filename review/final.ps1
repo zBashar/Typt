@@ -3,13 +3,14 @@ param([string]$Part = 'english')
 . "$PSScriptRoot\common.ps1"
 Get-Process SystemProperties* -ErrorAction SilentlyContinue | Stop-Process -Force
 $kit = "$env:LOCALAPPDATA\Kashkool Kit"
-function Dockt { $z = "$env:TEMP\d.zip"; Invoke-WebRequest 'https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip' -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; $f = (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName; Note "Dockt setup: $((Get-FileHash $f).Hash.Substring(0,12))"; $p = Start-Process $f '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000); Note "Dockt installer left with $($p.ExitCode)" }
+function Dockt { $z = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $z; Expand-Archive $z "$env:TEMP\d" -Force; $f = (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName; Note "Dockt setup: $((Get-FileHash $f).Hash.Substring(0,12))"; $p = Start-Process $f '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000); Note "Dockt installer left with $($p.ExitCode)" }
 function Shut { Get-Process Kept -ErrorAction SilentlyContinue | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 2 }
 function Stop-Kit { Get-Process Dockt, Kept, snipt, Typt -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
 function Settings($f) { Note "$f settings: $((Get-Content "$env:LOCALAPPDATA\$f\settings.txt" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^(language|tests|look|language_seen)=' }) -join ' ')" }
 Install 'Kept' 'latest'; Install 'Snipt' 'test'; Install 'Typt' 'test'; Dockt
 [void](Until 60 { [W]::FindWindow('KashkoolBar', $NUL) -ne $Z }); Start-Sleep 12; Say '{ESC}'; Say '{ESC}'; Shut
 foreach ($a in @('Dockt', 'Dockt.exe'), @('Kept', 'Kept.exe'), @('Snipt', 'snipt.exe'), @('Typt', 'Typt.exe')) { Note "$($a[0]) $((Get-Item "$env:ProgramFiles\$($a[0])\$($a[1])").VersionInfo.ProductVersion) runs: $([bool](Get-Process ($a[1] -replace '\.exe') -ErrorAction SilentlyContinue))" }
+if (-not (Get-Process Dockt -ErrorAction SilentlyContinue)) { Note 'STOP: Dockt does not run'; exit 1 }
 Shot 'start'; Settings 'Dockt'
 if ($Part -eq 'english') {
   Section 'D3: one icon for the files'; Press 994 1039 3500; Note "files icon on the dock -> $(Front)"; Shot 'd3-open'; Shut
