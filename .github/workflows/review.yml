@@ -11,9 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [stylesar, stylesdark, over, final]
+        part: [every, everyb, cardsall, cardsallar, apps, names, namesar, both]
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - shell: pwsh

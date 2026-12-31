@@ -76,3 +76,11 @@ function Fresh {
 }
 function Rect($h) { $r = New-Object W+R; [void][W]::GetWindowRect($h, [ref]$r); $r }
 function Paste($t, $wait = 900) { Set-Clipboard $t; With 0x11 0x56 $wait }
+# For the long hunt in Dockt's settings: the parts of a window, a small picture, and its files.
+$DF = "$env:LOCALAPPDATA\Dockt"
+function Parts($class) { $h = [W]::FindWindow($class, $NUL); if ($h -eq $Z) { return }; try { [Windows.Automation.AutomationElement]::FromHandle($h).FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $c = $_.Current; $b = $c.BoundingRectangle; $on = ''; if ($c.ControlType.ProgrammaticName -match 'CheckBox') { try { $on = $_.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState } catch {} } elseif ($c.ControlType.ProgrammaticName -match 'Radio|Tab') { try { $on = $_.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } catch {} }; [pscustomobject]@{ Kind = $c.ControlType.ProgrammaticName -replace 'ControlType.'; Name = $c.Name; On = "$on"; X = [int]($b.X + $b.Width / 2); Y = [int]($b.Y + $b.Height / 2); W = [int]$b.Width; H = [int]$b.Height } } } catch { Note "Parts: $_" } }
+function Small($n, $l = 0, $t = 0, $w = 1920, $h = 1080, $by = 0.5) { $b = New-Object Drawing.Bitmap $w, $h; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen($l, $t, 0, 0, $b.Size); $s = New-Object Drawing.Bitmap $b, ([int]($w * $by)), ([int]($h * $by)); $m = New-Object IO.MemoryStream; $s.Save($m, $jpeg, $fine); Write-Host ("PIC $n " + [Convert]::ToBase64String($m.ToArray())); $g.Dispose(); $b.Dispose(); $s.Dispose() }
+function DocktOff { Get-Process Dockt -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2 }
+function DocktOn { Start-Process "$env:ProgramFiles\Dockt\Dockt.exe"; Start-Sleep 9 }
+function Put($lines) { $keys = $lines | ForEach-Object { ($_ -split '=')[0] }; $t = @(Get-Content "$DF\settings.txt" -ErrorAction SilentlyContinue | Where-Object { ($_ -split '=')[0] -notin $keys }) + $lines; [IO.File]::WriteAllLines("$DF\settings.txt", [string[]]$t) }
+function Crashes { Get-ChildItem "$env:LOCALAPPDATA\*\crash.txt" -ErrorAction SilentlyContinue | ForEach-Object { Note "CRASH $_ $(Get-Content $_ -Raw)" } }
