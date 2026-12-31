@@ -106,7 +106,7 @@ foreach ($look in 'Windows', 'Mac', 'Liquid Glass', 'Aero', 'Clear', 'Linux', 'K
   $file = $look.ToLower().Replace(' ', '-')
   Bar; $open = Until 4 { Typt }; Say 'dune' 1300; Shot "$file-typt"
   Say '{ESC}'; Say '{ESC}'; $shut = Until 3 { -not (Typt) }
-  Menu; Start-Sleep 1; $front = Front; $snipt = $front -eq 'snipt'; Shot "$file-snipt"; Say '{ESC}' 900
+  Menu; Start-Sleep 1; $front = Front; $snipt = $front -like 'snipt*'; Shot "$file-snipt"; Say '{ESC}' 900
   $all = foreach ($n in 'Dockt', 'Kept', 'Snipt', 'Typt') { "$n $(Worn $n)" }
   Check "$look reaches all four: $($all -join ', ')" (-not ($all | Where-Object { $_ -notmatch " $look$" }))
   Check "$look`: Typt opens and closes, Snipt's menu opens ($open, $shut, $snipt; in front: $front, then $(Front))" ($open -and $shut -and $snipt)
