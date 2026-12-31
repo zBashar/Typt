@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [english, arabic]
+        part: [small]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -20,4 +20,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DOCKT: '18326418631'
-        run: ./review/final.ps1 ${{ matrix.part }}
+        run: ./review/small.ps1
