@@ -5,6 +5,7 @@ use crate::{drives, settings};
 use std::sync::atomic::AtomicI32;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Shell::{SHGetPathFromIDListW, SHParseDisplayName};
 use windows::core::*;
 
 /// The newest search: older ones still waiting are skipped.
@@ -77,11 +78,47 @@ fn from_windows(q: &str) -> Vec<(String, String)> {
     found
 }
 
+/// The folder Windows calls `shell:startup`, `shell:sendto` and so on, when it is one on a drive.
+fn shell_folder(word: &str) -> Option<String> {
+    if !word[6..].chars().all(|c| c.is_ascii_alphanumeric() || c == ' ') || word.len() < 8 {
+        return None;
+    }
+    unsafe {
+        let mut item = std::ptr::null_mut();
+        SHParseDisplayName(&HSTRING::from(word), None, &mut item, 0, None).ok()?;
+        let mut path = [0u16; 260];
+        let found = SHGetPathFromIDListW(item, &mut path).as_bool();
+        CoTaskMemFree(Some(item as _));
+        found.then(|| String::from_utf16_lossy(&path[..path.iter().position(|&c| c == 0).unwrap_or(0)]))
+    }
+}
+
+/// An address of the web as it is meant: `My%20file` is `My file`.
+fn plain(address: &str) -> String {
+    let (b, mut out, mut i) = (address.as_bytes(), Vec::new(), 0);
+    while i < b.len() {
+        let sign = if b[i] == b'%' { address.get(i + 1..i + 3).and_then(|two| u8::from_str_radix(two, 16).ok()) } else { None };
+        out.push(sign.unwrap_or(b[i]));
+        i += if sign.is_some() { 3 } else { 1 };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// A path that was typed or pasted, when there is something at it. Also in the quotes that Windows' own "Copy as path"
-/// puts around it, with the slashes of the web, and with a place such as %AppData% at its beginning. Never a path of
+/// puts around it, with the slashes of the web, as `file:///C:/..`, by Windows' own word for a folder (`shell:startup`),
+/// and with a place such as %AppData% at its beginning. Never a path of
 /// another computer (`\\\\name\\..`): only looking at it would already knock at that computer's door.
 pub fn typed_path(q: &str) -> Option<String> {
-    let mut path = q.trim().trim_matches('"').trim().replace('/', "\\");
+    let q = q.trim().trim_matches('"').trim();
+    let starts = |with: &str| q.get(..with.len()).is_some_and(|s| s.eq_ignore_ascii_case(with));
+    let mut path = if starts("shell:") {
+        shell_folder(q)?
+    } else if starts("file:") {
+        plain(q[5..].trim_start_matches('/'))
+    } else {
+        q.into()
+    };
+    path = path.replace('/', "\\");
     if let Some((name, rest)) = path.strip_prefix('%').and_then(|p| p.split_once('%')) {
         path = env(name) + rest;
     }

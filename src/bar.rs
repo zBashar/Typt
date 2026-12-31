@@ -311,7 +311,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":18,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":19,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -1116,7 +1116,8 @@ pub fn message(text: &str) {
         }
         "web" => {
             hide_bar();
-            open_outside(&arg(1));
+            // a new e-mail too, but only from the bar: no page in a tool's window may start one
+            if arg(1).starts_with("mailto:") { _ = open(&arg(1), "", SW_SHOWNORMAL) } else { open_outside(&arg(1)) }
         }
         // the glass look: 0 none, 1 frosted, 2 clear. The answer says whether Windows can do it.
         // the styles of the kit. Alone: the page asks what to wear. With a name: that style was chosen here.

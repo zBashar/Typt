@@ -220,14 +220,17 @@ fn main() {
     let quoted = format!("\"{windows}\\System32\\notepad.exe\"");
     check("a pasted path", files::typed_path(&quoted).is_some_and(|p| ends(&p, "\\notepad.exe")) && files::typed_path(&windows.replace('\\', "/")).as_deref() == Some(windows.as_str()));
     check("a drive, a place by its name", files::typed_path("c:\\").as_deref() == Some("c:\\") && files::typed_path("C:").as_deref() == Some("C:\\") && files::typed_path("%SystemRoot%\\System32\\").is_some_and(|p| ends(&p, "\\System32")));
-    check("no path", ["1:", "notes", "C:\\no such thing here", "\\\\server\\share", "%nothing%\\x", "a/b"].iter().all(|q| files::typed_path(q).is_none()));
+    let web = format!("file:///{}", windows.replace('\\', "/"));
+    check("an address of a file", files::typed_path(&web).as_deref() == Some(windows.as_str()) && files::typed_path(&web.replace("indows", "%69ndows")).as_deref() == Some(windows.as_str()));
+    check("Windows' own word for a folder", files::typed_path("shell:startup").is_some_and(|p| ends(&p, "\\Startup")) && files::typed_path("Shell:SendTo").is_some_and(|p| ends(&p, "\\SendTo")));
+    check("no path", ["shell:", "shell:nosuchthing", "shell:::{20D04FE0-3AEA-1069-A2D8-08002B30309D}", "file://server/share", "file:", "1:", "notes", "C:\\no such thing here", "\\\\server\\share", "%nothing%\\x", "a/b"].iter().all(|q| files::typed_path(q).is_none()));
     files::find("8", &windows, 8, false);
     let p = pump(3000);
     check("the folder is the answer, and may be opened", p.contains("\"path\":1") && p.contains(",1,0]]") && files::allowed(&windows));
     check("places in Windows", bar::place_of("bin") == Some("shell:RecycleBinFolder") && bar::place_of("downloads") == Some("shell:Downloads") && bar::place_of("signout").is_none() && bar::place_of("C:\\x.exe").is_none());
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":18") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":19") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates
