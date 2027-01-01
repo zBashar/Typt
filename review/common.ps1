@@ -63,11 +63,11 @@ function Speak($g) { $n = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); mkdir "$
 # An unpublished Dockt counts as 0.1.0 and would put the public version in its own place: its updating is held, and its file is compared at the end.
 function Apart { Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`r`n127.0.0.1 github.com`r`n127.0.0.1 objects.githubusercontent.com`r`n127.0.0.1 release-assets.githubusercontent.com"; ipconfig /flushdns | Out-Null }
 function Stay { $env:DOCKT_QUIET = '1'; Get-ScheduledTask | Where-Object { $_.TaskName -like 'Dockt*' -and $_.TaskName -notlike '*start*' } | ForEach-Object { [void]($_ | Disable-ScheduledTask); Note "held: $($_.TaskName)" }; Which }
-function Which { $f = Get-Item "$env:ProgramFiles\Dockt\Dockt.exe"; Note "Dockt file $($f.VersionInfo.ProductVersion) $((Get-FileHash $f).Hash.Substring(0, 12)), running from $((Get-Process Dockt* -ErrorAction SilentlyContinue).Path -join ', ')" }
+function Which { if (Test-Path "$env:ProgramFiles\Kept\Kept.exe") { Note "Kept file $((Get-Item "$env:ProgramFiles\Kept\Kept.exe").VersionInfo.ProductVersion)" }; $f = Get-Item "$env:ProgramFiles\Dockt\Dockt.exe"; Note "Dockt file $($f.VersionInfo.ProductVersion) $((Get-FileHash $f).Hash.Substring(0, 12)), running from $((Get-Process Dockt* -ErrorAction SilentlyContinue).Path -join ', ')" }
 function Fresh {
   $own = $env:DOCKT -ne 'latest'
   if ($own) { $zip = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $zip; Expand-Archive $zip "$env:TEMP\d" -Force } else { Install 'Dockt' 'latest' }
-  foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n 'latest'; Start-Sleep 3 }
+  foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'test' } else { 'latest' }); Start-Sleep 3 }
   if ($own) {
     Apart
     $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000); Stay
