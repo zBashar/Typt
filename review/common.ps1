@@ -67,7 +67,7 @@ function Which { if (Test-Path "$env:ProgramFiles\Kept\Kept.exe") { Note "Kept f
 function Fresh {
   $own = $env:DOCKT -ne 'latest'
   if ($own) { $zip = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $zip; Expand-Archive $zip "$env:TEMP\d" -Force } else { Install 'Dockt' 'latest' }
-  foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n $(if ($n -eq 'Kept') { 'test' } else { 'latest' }); Start-Sleep 3 }
+  foreach ($n in 'Kept', 'Snipt', 'Typt') { Install $n 'latest'; Start-Sleep 3 }
   if ($own) {
     Apart
     $p = Start-Process (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName '/quiet', '/default' -PassThru; [void]$p.WaitForExit(120000); Stay
