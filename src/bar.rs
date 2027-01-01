@@ -311,7 +311,7 @@ fn tray(what: NOTIFY_ICON_MESSAGE, message: Option<&str>) {
 pub fn send_state() {
     let s = settings::get();
     to_page(format!(
-        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":19,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
+        "{{\"type\":\"state\",\"mod\":{},\"vk\":{},\"ok\":{},\"startup\":{},\"auto\":{},\"early\":{},\"version\":\"{}\",\"snipt\":{},\"ready\":{},\"can\":20,\"keys\":{},\"clip\":{},\"clips\":{},\"find\":{},\"count\":{},\"seen\":{},\"scan\":{}}}",
         s.modifiers,
         s.key,
         HOT_OK.load(Relaxed),
@@ -1379,6 +1379,9 @@ pub fn place_of(name: &str) -> Option<&'static str> {
         "downloads" => "shell:Downloads",
         "documents" => "shell:Personal",
         "pictures" => "shell:My Pictures",
+        "music" => "shell:My Music",
+        "videos" => "shell:My Video",
+        "desktop" => "shell:Desktop",
         "pc" => "shell:MyComputerFolder",
         "colours" => "ms-settings:personalization-colors",
         "nightlight" => "ms-settings:nightlight",

@@ -227,10 +227,10 @@ fn main() {
     files::find("8", &windows, 8, false);
     let p = pump(3000);
     check("the folder is the answer, and may be opened", p.contains("\"path\":1") && p.contains(",1,0]]") && files::allowed(&windows));
-    check("places in Windows", bar::place_of("bin") == Some("shell:RecycleBinFolder") && bar::place_of("downloads") == Some("shell:Downloads") && bar::place_of("signout").is_none() && bar::place_of("C:\\x.exe").is_none());
+    check("places in Windows", bar::place_of("bin") == Some("shell:RecycleBinFolder") && bar::place_of("downloads") == Some("shell:Downloads") && bar::place_of("videos") == Some("shell:My Video") && bar::place_of("signout").is_none() && bar::place_of("C:\\x.exe").is_none());
     bar::send_state();
     let p = pump(1000);
-    check("state", p.contains("\"vk\":32") && p.contains("\"can\":19") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
+    check("state", p.contains("\"vk\":32") && p.contains("\"can\":20") && p.contains("\"keys\":0") && p.contains(&format!("\"version\":\"{VERSION}\"")));
     println!("     {p}");
     let release = update::fetch("/zBashar/Snipt/releases/latest/download/snipt.exe", 64 << 20);
     check("a GitHub release downloads", release.is_some_and(|d| d.len() > 100_000 && d.starts_with(b"MZ"))); // the same route as our own updates
