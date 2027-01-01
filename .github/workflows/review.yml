@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [cuts]
+        part: [order, esc, quick, upgrade, upgradear, scale]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -19,5 +19,5 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCKT: '18372506939'
+          DOCKT: '18385960413'
         run: ./review/${{ matrix.part }}.ps1
