@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [newer, newerar, makername]
+        part: [typt4, typt4ar]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -19,5 +19,5 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCKT: '18369902315'
+          DOCKT: 'latest'
         run: ./review/${{ matrix.part }}.ps1
