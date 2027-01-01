@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [moves3]
+        part: [typt4, typt4ar, snipt3]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
