@@ -1,0 +1,14 @@
+# Kept's Open window for Dockt's "Restore from a backup": the path pasted, the file pressed twice, the file chosen and Open, a name typed; each with Kept's own notes.
+. "$PSScriptRoot\common.ps1"; Fresh
+[Environment]::SetEnvironmentVariable('KEPT_TRACE', '1', 'Machine'); $env:KEPT_TRACE = '1'; Get-Process Kept -ErrorAction SilentlyContinue | ForEach-Object { $pa = $_.Path; $_ | Stop-Process -Force }; Start-Sleep 1; Start-Process "$env:ProgramFiles\Kept\Kept.exe" '--background' -ErrorAction SilentlyContinue; Start-Sleep 4; Get-Process Kept | Where-Object MainWindowHandle | ForEach-Object { [void]$_.CloseMainWindow() }; Start-Sleep 2; Note "Kept: $((Get-CimInstance Win32_Process -Filter "name='Kept.exe'" | ForEach-Object CommandLine) -join ' | ')"
+$t = "$env:TEMP\kept-dialogs.txt"; function Trace($n) { if (Test-Path $t) { Get-Content $t | ForEach-Object { Note "  $n trace $_" }; Remove-Item $t -Force } else { Note "  $n no trace" } }
+function Wins { ([W]::All() | Where-Object { $_ -match '#32770|KeptWindow|DocktEdit' }) -join ' ; ' }
+function Open1 { Start-Sleep 1; DocktPage 17; $e = @(Parts 'DocktEdit') | Where-Object { $_.Name -match '^Restore from' } | Select-Object -First 1; Press $e.X $e.Y 3000 }
+DocktPage 17; $e = @(Parts 'DocktEdit') | Where-Object { $_.Name -match '^Save a backup' } | Select-Object -First 1; Press $e.X $e.Y 3000; Shot 'save'; Say '{ENTER}' 3000; Note "after saving: $(Front); $((Get-ChildItem "$env:USERPROFILE\Documents" -Filter *.zip).FullName)"; Trace 'save'
+$zip = (Get-ChildItem "$env:USERPROFILE\Documents" -Filter *.zip | Select-Object -First 1).FullName
+$mark = "$DF\settings.txt"
+foreach ($how in 'paste', 'twice', 'button', 'name') { Add-Content $mark 'review_mark=1'; $age = (Get-Process Dockt | Sort-Object StartTime | Select-Object -Last 1).StartTime; Open1; Note "${how}: front $(Front); $(Wins)"; Shot "$how-open"
+  $k = Rect ([W]::GetForegroundWindow())
+  if ($how -eq 'paste') { Paste $zip 700; Shot 'paste-typed'; Say '{ENTER}' 2500 } elseif ($how -eq 'name') { Say 'Dockt' 700; Say '{ENTER}' 2500 } else { $row = @(Parts 'KeptWindow') | Where-Object { $_.Name -match '^Dockt backup' } | Select-Object -First 1; Note "row: $($row.Name) $($row.X),$($row.Y)"; Press $row.X $row.Y 100; if ($how -eq 'twice') { Press $row.X $row.Y 2500 } else { Start-Sleep 1; $b = @(Parts 'KeptWindow') | Where-Object { $_.Name -eq 'Open' } | Select-Object -Last 1; Press $b.X $b.Y 2500 } }
+  Shot "$how-after"; Note "${how} after: front $(Front); $(Wins)"; Start-Sleep 6; $new = (Get-Process Dockt -ErrorAction SilentlyContinue | Sort-Object StartTime | Select-Object -Last 1).StartTime; Note "$how Dockt started again: $($new -ne $age); mark still there: $([bool](Select-String -Path $mark -Pattern review_mark -Quiet))"; Trace $how; foreach ($q in 1..3) { Say '{ESC}' 500 }; Start-Sleep 2 }
+Crashes; Which; exit 0
