@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [tilekeys, newdark, newdarkar, multi, tight]
+        part: [order, maker, shade, drops, makername, scale]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -19,5 +19,5 @@ jobs:
       - shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          DOCKT: '18371457409'
+          DOCKT: '18371862660'
         run: ./review/${{ matrix.part }}.ps1
