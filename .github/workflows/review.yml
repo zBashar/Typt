@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [maker, makerar, toast, toastar]
+        part: [jot, jotar]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
