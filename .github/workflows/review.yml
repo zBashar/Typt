@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [maker, toast, jotar, seek, shell, days]
+        part: [newer, newerar, makername]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
