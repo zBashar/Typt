@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [newer, newerar, makername, quick, wins, drops, days, maker]
+        part: [tilekeys, newdark, newdarkar, multi, tight]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
