@@ -24,7 +24,7 @@ public static class Dpi {
 '@
 Note "scale: $([Dpi]::Set(0, $false))"; $min = if ([Dpi]::Set(0, $false) -match 'min (-?\d+)') { [int]$matches[1] } else { 0 }
 function Look($t) { Start-Sleep 3; Note "$t dpi of the dock: $([Dpi]::GetDpiForWindow([W]::FindWindow('DocktDock', $NUL)))"; Seen; Small "$g-$t-rest" 0 0 1920 1080 0.5
-  With @() 0x5B 1300; Small "$g-$t-start" 0 0 1920 1080 0.5; Paste 'note' 1200; Small "$g-$t-find" 0 0 1920 1080 0.5; Say '{ESC}' 300; Say '{ESC}' 300; Press 960 12 1600; Small "$g-$t-notch" 0 0 1920 1080 0.5; Say '{ESC}' 300; Say '{ESC}' 300
+  With @() 0x5B 1300; Small "$g-$t-start" 0 0 1920 1080 0.5; Paste 'note' 1200; Small "$g-$t-find" 0 0 1920 1080 0.5; Say '{ESC}' 300; Say '{ESC}' 300; Press ([int]([W]::GetSystemMetrics(0) / 2)) 12 1600; Small "$g-$t-notch" 0 0 1920 1080 0.5; Say '{ESC}' 300; Say '{ESC}' 300
   DocktPage 5; Small "$g-$t-settings" 0 0 1920 1080 0.5; Say '{ESC}' 500; With 0x10 0x20 1500; Paste '5/2' 1500; Small "$g-$t-typt" 0 0 1920 1080 0.5; Say '{ESC}' 300; Say '{ESC}' 300
   $d = @(Parts 'DocktDock') | Where-Object Name | Select-Object -Skip 1 -First 1; if ($d) { Right $d.X $d.Y 900; Small "$g-$t-menu" 0 0 1920 1080 0.5; Say '{ESC}' 400 }
   With @(0x5B, 0x10) 0x53 1500; Small "$g-$t-snipt" 0 0 1920 1080 0.5; Say '{ESC}' 300; Say '{ESC}' 300 }
