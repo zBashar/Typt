@@ -1401,7 +1401,7 @@ fn no_engine(error: HRESULT) {
     unsafe {
         let said = settings::say(
             "Typt needs the Microsoft WebView2 engine, which this PC does not have or could not start.\n\nOpen Microsoft's download page?",
-            "يحتاج Typt إلى محرك Microsoft WebView2، وهو غير موجود على هذا الكمبيوتر أو تعذّر تشغيله.\n\nهل تريد فتح صفحة التنزيل من Microsoft؟",
+            "يحتاج Typt إلى محرك Microsoft WebView2، وهو غير موجود على هذا الحاسوب أو تعذّر تشغيله.\n\nهل تريد فتح صفحة التنزيل من Microsoft؟",
         );
         let text = format!("{said}\n\n({:#X})", error.0 as u32);
         if MessageBoxW(None, &h(&text), w!("Typt"), MB_YESNO | MB_ICONINFORMATION) == IDYES {
