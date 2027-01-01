@@ -1,0 +1,18 @@
+# From the public Dockt to the next one over it, as an update does: is everything the person set still there, is there only one Dockt, one entry in Apps, one task, the same look? Then back again to the public one over the newer one.
+param($g = 'en')
+. "$PSScriptRoot\common.ps1"
+Install 'Dockt' 'latest'; Start-Sleep 12; Apart; Stay; if ($g -ne 'en') { Speak $g }
+function State($t) { Note "== $t"; Which; Note "processes: $((Get-Process Dockt* -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) $($_.Id)" }) -join ', ')"
+  foreach ($k in 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*') { Get-ItemProperty $k -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -match 'Dockt' } | ForEach-Object { Note "apps list: $($_.DisplayName) $($_.DisplayVersion) $($_.EstimatedSize) KB by $($_.Publisher)" } }
+  Note "run: $((Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run -ErrorAction SilentlyContinue).Dockt); tasks: $((Get-ScheduledTask | Where-Object TaskName -like 'Dockt*' | ForEach-Object { "$($_.TaskName) $($_.State)" }) -join ', ')"
+  Note "start menu: $((Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu", "$env:APPDATA\Microsoft\Windows\Start Menu" -Recurse -Filter '*Dockt*' | ForEach-Object Name) -join ', '); files: $((Get-ChildItem "$env:ProgramFiles\Dockt" | ForEach-Object { "$($_.Name) $([int]($_.Length/1KB))K" }) -join ', ')"
+  foreach ($f in Get-ChildItem $DF -File) { Note "  $($f.Name) $($f.Length) $((Get-FileHash $f.FullName).Hash.Substring(0, 8))" } }
+DocktOff; Put @('town=Riyadh', 'dock_size=60', 'tiling=1', 'tile_used=1', 'widgets=clock,calendar,todo'); "buy beans`r`n- print the menu" | Set-Content "$DF\todo.txt" -Encoding utf8; "1`t420`t31`tOpen DUNE`t" | Set-Content "$DF\alarms.txt" -Encoding utf8
+"name=Night;base=Linux;ground=102030" | Set-Content "$env:LOCALAPPDATA\Kashkool Kit\own.txt" -Encoding utf8; $n = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); "look=Mac`r`ncolour=`r`ndark=1`r`nstamp=$n`r`nby=Kept" | Out-File "$env:LOCALAPPDATA\Kashkool Kit\style.txt" -Encoding ascii
+DocktOn; Start-Sleep 4; Shot "$g-1-public"; Copy-Item "$DF\settings.txt" "$env:TEMP\before.txt"; State 'public'
+$zip = "$env:TEMP\d.zip"; Invoke-WebRequest "https://api.github.com/repos/zBashar/Dockt/actions/artifacts/$env:DOCKT/zip" -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } -OutFile $zip; Expand-Archive $zip "$env:TEMP\d" -Force; $new = (Get-ChildItem "$env:TEMP\d" -Recurse -Filter Dockt-Setup.exe | Select-Object -First 1).FullName
+$w = [Diagnostics.Stopwatch]::StartNew(); $p = Start-Process $new '/quiet' -PassThru; [void]$p.WaitForExit(120000); Note "the new setup left with $($p.ExitCode) after $([int]$w.Elapsed.TotalSeconds) s"; Start-Sleep 12; Stay; Shot "$g-2-new"; State 'new over public'
+Note "settings that changed: $((Compare-Object (Get-Content "$env:TEMP\before.txt") (Get-Content "$DF\settings.txt") | ForEach-Object { "$($_.SideIndicator)$($_.InputObject)" }) -join ' ; ')"
+$d = @(Parts 'DocktDock') | Where-Object Name; Note "dock: $(($d | ForEach-Object Name) -join ' | ')"; Press 960 12 1500; Shot "$g-3-notch"; Say '{ESC}'; Point 300 700
+$p = Start-Process $new -PassThru; Start-Sleep 5; Shot "$g-4-window-again"; $p.Refresh(); if (-not $p.HasExited) { [void]$p.CloseMainWindow(); Start-Sleep 2; Note "the setup's window closed: $($p.HasExited), Dockt runs: $([bool](Get-Process Dockt -ErrorAction SilentlyContinue))"; if (-not $p.HasExited) { $p.Kill() } }
+Crashes; exit 0

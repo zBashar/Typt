@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [order, scale, scalear, quick, wins]
+        part: [upgrade, upgradear, esc]
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
